@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Camera · Measulor</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <style>
+    .stage { position: relative; max-width: 720px; background: #000; border-radius: 16px; overflow: hidden; }
+    #cam { width: 100%; display: block; background: #000; }
+    #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+    .chip-status { font-family: var(--mono); font-size: .75rem; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); }
+    .chip-status.good { color: #34d399; border-color: rgba(52,211,153,.4); }
+    .chip-status.bad { color: #fbbf24; border-color: rgba(251,191,36,.45); }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .actions .btn { width: auto; }
+    #review { max-width: 360px; border-radius: 12px; display: block; margin-top: 8px; }
+    #result { white-space: pre-wrap; }
+    .help { color: var(--muted); font-size: .92rem; max-width: 720px; }
+  </style>
+  <script src="{{ url_for('static', filename='capture.js') }}" defer></script>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-glow"></div>
+  <nav class="topbar">
+    <a class="brand" href="/"><span class="brand-mark"></span>MEASULOR</a>
+    <a class="status-pill" href="/">HOME</a>
+  </nav>
+  <main class="container">
+    <p class="eyebrow">// LIVE CAMERA</p>
+    <h1>Frame the client</h1>
+    <p class="help"><strong>Shady</strong> means the light is too dark, blown out, flat, or backlit — not a security label. <strong>Cropped</strong> means the head, feet, or body are cut off. Stand in an A-pose, head to feet inside the box. Capture, then measure. You can also download the still.</p>
+    <ol class="help">
+      <li>Use HTTPS (camera is blocked on plain HTTP).</li>
+      <li>Press Start camera and allow access. Rear camera is preferred so staff can photograph the client.</li>
+      <li>Wait until Light OK and Full body are green.</li>
+      <li>Capture, review, Download photo if you want a copy, then Measure this photo.</li>
+    </ol>
+    <p class="error" id="cam-error" hidden></p>
+    <div class="stage">
+      <video id="cam" playsinline autoplay muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="chips">
+      <span class="chip-status" id="chip-light">Light —</span>
+      <span class="chip-status" id="chip-crop">Framing —</span>
+      <span class="chip-status" id="chip-ready">Waiting</span>
+    </div>
+    <p id="tips" class="help">Press start, allow the camera, then follow the guide.</p>
+    <div class="actions">
+      <button class="btn" type="button" id="start">Start camera</button>
+      <button class="btn" type="button" id="snap" disabled>Capture</button>
+      <button class="btn" type="button" id="download">Download photo</button>
+      <button class="btn" type="button" id="measure" disabled>Measure this photo</button>
+    </div>
+    <div id="review-wrap" hidden>
+      <h2>Captured</h2>
+      <img id="review" alt="Captured frame">
+    </div>
+    <pre class="card" id="result"></pre>
+  </main>
+</body>
+</html>
