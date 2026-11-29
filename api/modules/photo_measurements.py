@@ -1,13 +1,14 @@
-"""Photos -> body measurements from MediaPipe world landmarks.
+"""Photos -> tailor measurements from MediaPipe world landmarks.
 
-Only distances that exist on the detected body are returned, in centimetres.
-Nothing is filled from a default stature or from height x ratio tables.
-If the photo has no usable pose, the call fails instead of inventing sizes.
+Linear sizes are joint-to-joint distances.
+Circumference uses a circle: C = 2 * pi * r, where r is half the width
+measured on this photo. Nothing is filled from a default height.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -33,11 +34,13 @@ L_ANKLE, R_ANKLE = 27, 28
 L_HEEL, R_HEEL = 29, 30
 L_FOOT, R_FOOT = 31, 32
 
-# Reject landmark noise. These are sanity bounds, not substitute values.
 _BOUNDS = {
     "height": (120.0, 220.0),
     "shoulder_width": (28.0, 65.0),
     "hip_width": (22.0, 55.0),
+    "chest_circumference": (70.0, 180.0),
+    "waist_circumference": (60.0, 170.0),
+    "hip_circumference": (70.0, 180.0),
     "arm_length": (40.0, 90.0),
     "torso_length": (30.0, 75.0),
     "inseam": (50.0, 110.0),
@@ -50,7 +53,7 @@ _pose_init_error: Optional[str] = None
 
 
 class MeasurementError(ValueError):
-    """Raised when measurements cannot be computed from photos."""
+    pass
 
 
 @dataclass
@@ -69,9 +72,7 @@ def _dist(a: np.ndarray, b: np.ndarray) -> float:
 def _visibility(lm) -> float:
     try:
         v = getattr(lm, "visibility", None)
-        if v is None:
-            return 1.0
-        return float(v)
+        return 1.0 if v is None else float(v)
     except Exception:
         return 1.0
 
@@ -122,8 +123,7 @@ def _ensure_bgr_u8(image: np.ndarray) -> np.ndarray:
 
 
 def _to_rgb_uint8(image: np.ndarray) -> np.ndarray:
-    bgr = _ensure_bgr_u8(image)
-    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    rgb = cv2.cvtColor(_ensure_bgr_u8(image), cv2.COLOR_BGR2RGB)
     if not rgb.flags["C_CONTIGUOUS"]:
         rgb = np.ascontiguousarray(rgb)
     return rgb
@@ -138,9 +138,8 @@ def _apply_gamma(bgr: np.ndarray, gamma: float) -> np.ndarray:
 def _apply_clahe_lab(bgr: np.ndarray, clip: float = 2.5) -> np.ndarray:
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
     l, a, b = cv2.split(lab)
-    clahe = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8))
-    l2 = clahe.apply(l)
-    return cv2.cvtColor(cv2.merge([l2, a, b]), cv2.COLOR_LAB2BGR)
+    l = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8)).apply(l)
+    return cv2.cvtColor(cv2.merge([l, a, b]), cv2.COLOR_LAB2BGR)
 
 
 def _enhance_variants(bgr: np.ndarray) -> List[Tuple[str, np.ndarray]]:
@@ -158,20 +157,13 @@ def _enhance_variants(bgr: np.ndarray) -> List[Tuple[str, np.ndarray]]:
         variants.append(("clahe", _apply_clahe_lab(bgr, clip=2.2)))
     if std < 40:
         variants.append(("clahe_strong", _apply_clahe_lab(bgr, clip=4.0)))
-        variants.append(("contrast", cv2.convertScaleAbs(bgr, alpha=1.25, beta=12)))
-    try:
-        denoised = cv2.fastNlMeansDenoisingColored(bgr, None, 6, 6, 7, 15)
-        variants.append(("denoise", denoised))
-    except Exception:
-        pass
-    seen = set()
-    out: List[Tuple[str, np.ndarray]] = []
+    seen, out = set(), []
     for name, img in variants:
         if name in seen:
             continue
         seen.add(name)
         out.append((name, img))
-        if len(out) >= 5:
+        if len(out) >= 4:
             break
     return out
 
@@ -180,11 +172,9 @@ def _lighting_hint(bgr: np.ndarray) -> str:
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     mean = float(np.mean(gray))
     if mean < 55:
-        return "Photo looks very dark. Face the room lights, not a window behind the person"
+        return "Photo looks very dark. Face the room lights"
     if mean > 200:
         return "Photo looks overexposed or backlit"
-    if float(np.std(gray)) < 28:
-        return "Photo looks flat. Use stronger, even light"
     return "Use a clear full-body photo, A-pose, head to feet visible"
 
 
@@ -215,7 +205,6 @@ def _get_pose():
                 min_tracking_confidence=0.35,
             )
             _pose_instance.process(np.zeros((256, 192, 3), dtype=np.uint8))
-            logger.info("MediaPipe Pose initialised")
         except Exception as exc:
             logger.exception("Failed to initialise MediaPipe Pose")
             _pose_init_error = f"Pose engine failed to start: {type(exc).__name__}: {exc}"
@@ -255,8 +244,6 @@ def _pose(image: np.ndarray):
         try:
             landmarks, world = _pose_once(_to_rgb_uint8(variant))
             if landmarks is not None and world is not None:
-                if name != "original":
-                    logger.info("Pose succeeded with enhancement: %s", name)
                 return landmarks, world
         except MeasurementError as exc:
             last_exc = exc
@@ -279,14 +266,20 @@ def _segment_cm(world_lm, i: int, j: int) -> Optional[float]:
 
 
 def _mean_segments(world_lm, pairs) -> Optional[float]:
-    vals = []
-    for i, j in pairs:
-        cm = _segment_cm(world_lm, i, j)
-        if cm is not None:
-            vals.append(cm)
+    vals = [cm for i, j in pairs if (cm := _segment_cm(world_lm, i, j)) is not None]
     if not vals:
         return None
     return float(np.mean(vals))
+
+
+def _path_cm(world_lm, idxs) -> Optional[float]:
+    total = 0.0
+    for a, b in zip(idxs, idxs[1:]):
+        seg = _segment_cm(world_lm, a, b)
+        if seg is None:
+            return None
+        total += seg
+    return total
 
 
 def _keep(name: str, cm: Optional[float], out: Dict[str, Measurement]) -> None:
@@ -295,6 +288,28 @@ def _keep(name: str, cm: Optional[float], out: Dict[str, Measurement]) -> None:
     lo, hi = _BOUNDS[name]
     if lo <= cm <= hi:
         out[name] = Measurement(cm, "measured")
+
+
+def _circumference(diameter_cm: Optional[float]) -> Optional[float]:
+    """C = 2 * pi * r, with r = diameter / 2. Diameter is a width from this photo."""
+    if diameter_cm is None or diameter_cm <= 0:
+        return None
+    radius = diameter_cm / 2.0
+    return 2.0 * math.pi * radius
+
+
+def _waist_width_cm(world_lm) -> Optional[float]:
+    """Width where the torso narrows, between shoulder and hip on this skeleton."""
+    sides = []
+    for sh, hip in ((L_SHOULDER, L_HIP), (R_SHOULDER, R_HIP)):
+        a, b = _world_xyz(world_lm, sh), _world_xyz(world_lm, hip)
+        if a is None or b is None:
+            return None
+        sides.append(a + 0.62 * (b - a))
+    cm = _dist(sides[0], sides[1]) * 100.0
+    if cm <= 0 or cm > 80:
+        return None
+    return cm
 
 
 def _height_cm(world_lm) -> Optional[float]:
@@ -309,45 +324,34 @@ def _height_cm(world_lm) -> Optional[float]:
             feet.append(p[1])
     if not head or not feet:
         return None
-    # World Y is metres. Add a small scalp/sole allowance, but do not invent a stature.
-    span = abs(max(head) - min(feet)) * 100.0 + 8.0
-    return span
+    return abs(max(head) - min(feet)) * 100.0 + 8.0
 
 
 def _measure_from_landmarks(lm, world_lm, w: int, h: int) -> Optional[Dict[str, Measurement]]:
-    """Metric sizes from the 3D pose only. 2D pixels are not scaled by height."""
     del lm, w, h
     if world_lm is None:
         return None
     results: Dict[str, Measurement] = {}
+    shoulder = _segment_cm(world_lm, L_SHOULDER, R_SHOULDER)
+    hip = _segment_cm(world_lm, L_HIP, R_HIP)
+    waist_w = _waist_width_cm(world_lm)
     _keep("height", _height_cm(world_lm), results)
-    _keep("shoulder_width", _segment_cm(world_lm, L_SHOULDER, R_SHOULDER), results)
-    _keep("hip_width", _segment_cm(world_lm, L_HIP, R_HIP), results)
-    _keep(
-        "arm_length",
-        _mean_segments(world_lm, ((L_SHOULDER, L_WRIST), (R_SHOULDER, R_WRIST))),
-        results,
-    )
-    _keep(
-        "torso_length",
-        _mean_segments(world_lm, ((L_SHOULDER, L_HIP), (R_SHOULDER, R_HIP))),
-        results,
-    )
-    _keep(
-        "inseam",
-        _mean_segments(world_lm, ((L_HIP, L_ANKLE), (R_HIP, R_ANKLE))),
-        results,
-    )
-    _keep(
-        "leg_length",
-        _mean_segments(
-            world_lm,
-            ((L_HIP, L_KNEE), (L_KNEE, L_ANKLE), (R_HIP, R_KNEE), (R_KNEE, R_ANKLE)),
-        ),
-        results,
-    )
-    # A tailor chart needs several real segments, not one lucky number.
-    if len(results) < 4 or "shoulder_width" not in results or "hip_width" not in results:
+    _keep("shoulder_width", shoulder, results)
+    _keep("hip_width", hip, results)
+    _keep("chest_circumference", _circumference(shoulder), results)
+    _keep("waist_circumference", _circumference(waist_w), results)
+    _keep("hip_circumference", _circumference(hip), results)
+    _keep("arm_length", _mean_segments(world_lm, ((L_SHOULDER, L_WRIST), (R_SHOULDER, R_WRIST))), results)
+    _keep("torso_length", _mean_segments(world_lm, ((L_SHOULDER, L_HIP), (R_SHOULDER, R_HIP))), results)
+    _keep("inseam", _mean_segments(world_lm, ((L_HIP, L_ANKLE), (R_HIP, R_ANKLE))), results)
+    legs = [p for p in (
+        _path_cm(world_lm, (L_HIP, L_KNEE, L_ANKLE)),
+        _path_cm(world_lm, (R_HIP, R_KNEE, R_ANKLE)),
+    ) if p is not None]
+    _keep("leg_length", float(np.mean(legs)) if legs else None, results)
+    if "shoulder_width" not in results or "hip_width" not in results:
+        return None
+    if "chest_circumference" not in results and "hip_circumference" not in results:
         return None
     return results
 
@@ -355,12 +359,10 @@ def _measure_from_landmarks(lm, world_lm, w: int, h: int) -> Optional[Dict[str, 
 def compute_from_photos(images: List[np.ndarray]) -> dict:
     if not images:
         raise MeasurementError("No photo was provided. Nothing was estimated.")
-
     _get_pose()
     best: Optional[Tuple[int, Dict[str, Measurement]]] = None
     last_error: Optional[str] = None
     lighting_tip: Optional[str] = None
-
     for i, image in enumerate(images):
         try:
             if image is None or getattr(image, "size", 0) == 0:
@@ -375,10 +377,7 @@ def compute_from_photos(images: List[np.ndarray]) -> dict:
                 continue
             measured = _measure_from_landmarks(landmarks, world, w, h)
             if measured is None:
-                last_error = (
-                    "The photo does not show enough of the body to measure. "
-                    "No default sizes were used"
-                )
+                last_error = "The photo does not show enough of the body to measure"
                 continue
             if best is None or len(measured) > best[0]:
                 best = (len(measured), measured)
@@ -388,19 +387,15 @@ def compute_from_photos(images: List[np.ndarray]) -> dict:
         except Exception:
             logger.exception("Unexpected failure on photo %d", i)
             last_error = "Could not read this photo"
-
     if best is None:
         detail = (last_error or "No measurements could be taken from the photo").rstrip(".")
         tip = lighting_tip or "Use one clear full-body photo, A-pose, head to feet visible"
         raise MeasurementError(f"{detail}. {tip}.")
-
     count, results = best
-    confidence = "high" if count >= 6 else "medium"
-    logger.info("Measured %d values from the photo (no height ratios)", count)
     return {
         "unit": "cm",
-        "confidence": confidence,
+        "confidence": "high" if count >= 8 else "medium",
         "photos_used": len(images),
-        "note": "Sizes are landmark distances from this photo only. Circumferences are not guessed.",
+        "note": "Circumference = 2πr, r = half the width measured on this photo.",
         "measurements": {name: m.to_dict() for name, m in results.items()},
     }
