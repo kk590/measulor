@@ -1,12 +1,16 @@
 """Web page, health check and pipeline job endpoints."""
 
+import base64
 import logging
 import os
 import uuid
 
+import cv2
+import numpy as np
 from flask import Blueprint, current_app, jsonify, render_template, request, session
 
 from .modules import photos
+from .modules.frame_quality import assess_bgr
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("main", __name__)
@@ -41,6 +45,12 @@ def welcome_page():
     return render_template("welcome.html")
 
 
+@bp.get("/capture")
+def capture_page():
+    _owner_id()
+    return render_template("capture.html")
+
+
 @bp.get("/health")
 def health():
     from sqlalchemy import text
@@ -51,6 +61,38 @@ def health():
         logger.exception("Health check failed")
         return jsonify({"status": "error"}), 503
     return jsonify({"status": "ok"})
+
+
+def _decode_data_url(payload: str):
+    if "," in payload:
+        payload = payload.split(",", 1)[1]
+    raw = base64.b64decode(payload, validate=False)
+    if len(raw) > 2_500_000:
+        return None
+    arr = np.frombuffer(raw, dtype=np.uint8)
+    return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+
+
+@bp.post("/api/camera/check")
+def camera_check():
+    """OpenCV lighting + pose framing for one live preview frame."""
+    body = request.get_json(silent=True) or {}
+    image_b64 = body.get("image") or ""
+    if not image_b64:
+        return jsonify({"success": False, "message": "Missing image"}), 400
+    try:
+        image = _decode_data_url(image_b64)
+    except Exception:
+        return jsonify({"success": False, "message": "Could not decode frame"}), 400
+    if image is None:
+        return jsonify({"success": False, "message": "Could not decode frame"}), 400
+    try:
+        report = assess_bgr(image)
+    except Exception:
+        logger.exception("camera check failed")
+        return jsonify({"success": False, "message": "Frame check failed"}), 500
+    report["success"] = True
+    return jsonify(report)
 
 
 @bp.post("/api/jobs")
