@@ -3,6 +3,9 @@
 Height is estimated from MediaPipe world landmarks (metric 3D). Horizontal
 widths come from shoulder/hip landmarks; circumferences and some lengths use
 anthropometric ratios of stature when not measured directly.
+
+Messy real-world shop photos are handled by trying several lightweight
+enhancements (CLAHE / gamma / mild denoise) before giving up on a frame.
 """
 
 from __future__ import annotations
@@ -80,7 +83,7 @@ def _visibility(lm) -> float:
         return 1.0
 
 
-def _xy(landmarks, index: int, width: int, height: int, min_vis: float = 0.3) -> Optional[np.ndarray]:
+def _xy(landmarks, index: int, width: int, height: int, min_vis: float = 0.25) -> Optional[np.ndarray]:
     try:
         lm = landmarks[index]
     except Exception:
@@ -93,7 +96,7 @@ def _xy(landmarks, index: int, width: int, height: int, min_vis: float = 0.3) ->
         return None
 
 
-def _world_xyz(world_landmarks, index: int, min_vis: float = 0.15) -> Optional[np.ndarray]:
+def _world_xyz(world_landmarks, index: int, min_vis: float = 0.12) -> Optional[np.ndarray]:
     if world_landmarks is None:
         return None
     try:
@@ -108,8 +111,7 @@ def _world_xyz(world_landmarks, index: int, min_vis: float = 0.15) -> Optional[n
         return None
 
 
-def _to_rgb_uint8(image: np.ndarray) -> np.ndarray:
-    """MediaPipe requires contiguous RGB uint8 HWC."""
+def _ensure_bgr_u8(image: np.ndarray) -> np.ndarray:
     if image is None or getattr(image, "size", 0) == 0:
         raise MeasurementError("Empty image")
     arr = np.asarray(image)
@@ -119,19 +121,94 @@ def _to_rgb_uint8(image: np.ndarray) -> np.ndarray:
         arr = cv2.cvtColor(arr, cv2.COLOR_BGRA2BGR)
     elif arr.ndim != 3 or arr.shape[2] != 3:
         raise MeasurementError(f"Unsupported image shape {getattr(arr, 'shape', None)}")
-
     if arr.dtype != np.uint8:
         arr = np.clip(arr, 0, 255).astype(np.uint8)
+    if not arr.flags["C_CONTIGUOUS"]:
+        arr = np.ascontiguousarray(arr)
+    return arr
 
-    # OpenCV loads BGR; convert to RGB for MediaPipe
-    rgb = cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
+
+def _to_rgb_uint8(image: np.ndarray) -> np.ndarray:
+    bgr = _ensure_bgr_u8(image)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     if not rgb.flags["C_CONTIGUOUS"]:
         rgb = np.ascontiguousarray(rgb)
     return rgb
 
 
+def _apply_gamma(bgr: np.ndarray, gamma: float) -> np.ndarray:
+    inv = 1.0 / max(gamma, 0.05)
+    table = np.array([((i / 255.0) ** inv) * 255 for i in range(256)]).astype("uint8")
+    return cv2.LUT(bgr, table)
+
+
+def _apply_clahe_lab(bgr: np.ndarray, clip: float = 2.5) -> np.ndarray:
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8))
+    l2 = clahe.apply(l)
+    return cv2.cvtColor(cv2.merge([l2, a, b]), cv2.COLOR_LAB2BGR)
+
+
+def _enhance_variants(bgr: np.ndarray) -> List[Tuple[str, np.ndarray]]:
+    """Original + a few cheap fixes for dim / flat / noisy shop photos."""
+    variants: List[Tuple[str, np.ndarray]] = [("original", bgr)]
+
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    mean = float(np.mean(gray))
+    std = float(np.std(gray))
+
+    # Dim room → brighten
+    if mean < 95:
+        variants.append(("gamma_bright", _apply_gamma(bgr, 0.65)))
+        variants.append(("clahe_dim", _apply_clahe_lab(bgr, clip=3.0)))
+    elif mean > 185:
+        # Washed out / backlight-ish → compress highlights a bit
+        variants.append(("gamma_dark", _apply_gamma(bgr, 1.35)))
+        variants.append(("clahe_bright", _apply_clahe_lab(bgr, clip=2.0)))
+    else:
+        variants.append(("clahe", _apply_clahe_lab(bgr, clip=2.2)))
+
+    # Low contrast floors / walls
+    if std < 40:
+        variants.append(("clahe_strong", _apply_clahe_lab(bgr, clip=4.0)))
+        boosted = cv2.convertScaleAbs(bgr, alpha=1.25, beta=12)
+        variants.append(("contrast", boosted))
+
+    # Mild denoise (helps phone JPEG noise in low light)
+    try:
+        denoised = cv2.fastNlMeansDenoisingColored(bgr, None, 6, 6, 7, 15)
+        variants.append(("denoise", denoised))
+        variants.append(("denoise_clahe", _apply_clahe_lab(denoised, clip=2.5)))
+    except Exception:
+        pass
+
+    # Cap variants so a single upload stays fast
+    seen = set()
+    out: List[Tuple[str, np.ndarray]] = []
+    for name, img in variants:
+        if name in seen:
+            continue
+        seen.add(name)
+        out.append((name, img))
+        if len(out) >= 5:
+            break
+    return out
+
+
+def _lighting_hint(bgr: np.ndarray) -> str:
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    mean = float(np.mean(gray))
+    if mean < 55:
+        return "Photo looks very dark — face the room lights or move nearer a window (not with the window behind you)"
+    if mean > 200:
+        return "Photo looks overexposed or backlit — step away from bright windows behind the person"
+    if float(np.std(gray)) < 28:
+        return "Photo looks flat/low-contrast — use stronger, more even lighting on the body"
+    return "Use a clearer full-body photo, A-pose, even lighting, head to feet visible"
+
+
 def _get_pose():
-    """Lazy singleton Pose — creating/closing per image is slow and flaky under gunicorn threads."""
     global _pose_instance, _pose_init_error
     if _pose_instance is not None:
         return _pose_instance
@@ -158,15 +235,14 @@ def _get_pose():
         try:
             _pose_instance = solutions.pose.Pose(
                 static_image_mode=True,
-                model_complexity=0,
+                model_complexity=1,  # slightly stronger model for hard photos
                 enable_segmentation=False,
-                min_detection_confidence=0.35,
-                min_tracking_confidence=0.35,
+                min_detection_confidence=0.28,
+                min_tracking_confidence=0.28,
             )
-            # Warm-up so first user request does not pay model-load cost / race
             blank = np.zeros((256, 192, 3), dtype=np.uint8)
             _pose_instance.process(blank)
-            logger.info("MediaPipe Pose initialised")
+            logger.info("MediaPipe Pose initialised (complexity=1)")
         except Exception as exc:
             logger.exception("Failed to initialise MediaPipe Pose")
             _pose_init_error = f"Pose engine failed to start: {type(exc).__name__}: {exc}"
@@ -176,16 +252,13 @@ def _get_pose():
         return _pose_instance
 
 
-def _pose(image: np.ndarray):
-    rgb = _to_rgb_uint8(image)
+def _pose_once(rgb: np.ndarray):
     pose = _get_pose()
-
     with _pose_lock:
         try:
             result = pose.process(rgb)
         except Exception as exc:
             logger.exception("MediaPipe pose.process failed")
-            # Recreate once in case the graph is in a bad state
             global _pose_instance
             try:
                 if _pose_instance is not None:
@@ -199,8 +272,7 @@ def _pose(image: np.ndarray):
             except Exception as exc2:
                 logger.exception("MediaPipe pose retry failed")
                 raise MeasurementError(
-                    f"Pose detection failed ({type(exc2).__name__}). "
-                    "Try another photo or redeploy the backend."
+                    f"Pose detection failed ({type(exc2).__name__}). Try another photo."
                 ) from exc2
 
     if not result or not getattr(result, "pose_landmarks", None):
@@ -211,6 +283,32 @@ def _pose(image: np.ndarray):
     if getattr(result, "pose_world_landmarks", None):
         world = result.pose_world_landmarks.landmark
     return landmarks, world
+
+
+def _pose(image: np.ndarray):
+    """Run pose on original + enhanced variants; return first success."""
+    bgr = _ensure_bgr_u8(image)
+    last_exc: Optional[Exception] = None
+
+    for name, variant in _enhance_variants(bgr):
+        try:
+            rgb = _to_rgb_uint8(variant)
+            landmarks, world = _pose_once(rgb)
+            if landmarks is not None:
+                if name != "original":
+                    logger.info("Pose succeeded with enhancement: %s", name)
+                return landmarks, world
+        except MeasurementError as exc:
+            last_exc = exc
+            continue
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("Enhancement %s failed: %s", name, exc)
+            continue
+
+    if last_exc and isinstance(last_exc, MeasurementError):
+        raise last_exc
+    return None, None
 
 
 def _estimate_height_cm(world_lm) -> Optional[float]:
@@ -361,7 +459,6 @@ def compute_from_photos(images: List[np.ndarray]) -> dict:
     if not images:
         raise MeasurementError("No photos to measure")
 
-    # Ensure pose engine can start before looping images
     try:
         _get_pose()
     except MeasurementError:
@@ -369,16 +466,19 @@ def compute_from_photos(images: List[np.ndarray]) -> dict:
 
     best: Optional[Tuple[int, Dict[str, Measurement]]] = None
     last_error: Optional[str] = None
+    lighting_tip: Optional[str] = None
 
     for i, image in enumerate(images):
         try:
             if image is None or getattr(image, "size", 0) == 0:
                 last_error = f"Photo {i + 1} is empty or unreadable"
                 continue
-            h, w = image.shape[:2]
-            landmarks, world = _pose(image)
+            bgr = _ensure_bgr_u8(image)
+            lighting_tip = _lighting_hint(bgr)
+            h, w = bgr.shape[:2]
+            landmarks, world = _pose(bgr)
             if landmarks is None:
-                logger.info("No pose detected in photo %d", i)
+                logger.info("No pose detected in photo %d after enhancements", i)
                 last_error = "No full-body pose detected in the photo"
                 continue
             measured = _measure_from_landmarks(landmarks, world, w, h)
@@ -397,7 +497,9 @@ def compute_from_photos(images: List[np.ndarray]) -> dict:
 
     if best is None:
         detail = (last_error or "Could not detect a full body pose").rstrip(".")
-        tip = "Use a clear full-body photo, A-pose, bright even lighting, head to feet visible"
+        tip = lighting_tip or (
+            "Use a clear full-body photo, A-pose, bright even lighting, head to feet visible"
+        )
         if tip.lower() in detail.lower():
             raise MeasurementError(detail + ".")
         raise MeasurementError(f"{detail}. {tip}.")
