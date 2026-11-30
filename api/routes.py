@@ -8,9 +8,11 @@ import uuid
 import cv2
 import numpy as np
 from flask import Blueprint, current_app, jsonify, render_template, request, session
+from werkzeug.utils import secure_filename
 
 from .modules import photos
 from .modules.frame_quality import assess_bgr
+from .modules.keyframes import VIDEO_EXT
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("main", __name__)
@@ -73,9 +75,31 @@ def _decode_data_url(payload: str):
     return cv2.imdecode(arr, cv2.IMREAD_COLOR)
 
 
+def _height_cm():
+    raw = (request.form.get("height_cm") or "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    if value < 120 or value > 220:
+        return None
+    return value
+
+
+def _save_video(file, upload_dir: str) -> str:
+    name = secure_filename(file.filename or "clip.mp4")
+    ext = name.rsplit(".", 1)[-1].lower()
+    os.makedirs(upload_dir, exist_ok=True)
+    path = os.path.join(upload_dir, f"{uuid.uuid4().hex}.{ext}")
+    file.save(path)
+    if os.path.getsize(path) == 0:
+        os.remove(path)
+        raise photos.PhotoError("Uploaded video is empty")
+    return path
+
+
 @bp.post("/api/camera/check")
 def camera_check():
-    """OpenCV lighting + pose framing for one live preview frame."""
     body = request.get_json(silent=True) or {}
     image_b64 = body.get("image") or ""
     if not image_b64:
@@ -100,11 +124,19 @@ def create_job():
     ext = _ext()
     config, store, job_service = ext["config"], ext["entitlements"], ext["jobs"]
 
+    height_cm = _height_cm()
+    if height_cm is None:
+        return jsonify({
+            "success": False,
+            "message": "Enter the person's height in cm (120–220). That is the scale.",
+        }), 400
+
     uploads = request.files.getlist("photos") or request.files.getlist("photo")
-    if not uploads and request.files.get("video"):
-        return jsonify({"success": False, "message": "Upload photos (JPG/PNG), not video"}), 400
+    video = request.files.get("video")
+    if video and video.filename:
+        uploads = list(uploads) + [video]
     if not uploads:
-        return jsonify({"success": False, "message": "No photo files provided"}), 400
+        return jsonify({"success": False, "message": "No photo or video provided"}), 400
 
     customer_id = session.get("customer_id")
     charge = None
@@ -117,8 +149,21 @@ def create_job():
             return jsonify({"success": False, "payment_required": True,
                             "message": "No scans remaining. Purchase another scan to continue"}), 402
 
+    upload_dir = os.path.join(config.data_dir, "uploads")
+    image_files = []
+    paths = []
     try:
-        photo_paths = photos.save_uploads(uploads, os.path.join(config.data_dir, "uploads"))
+        for file in uploads:
+            name = (file.filename or "").lower()
+            ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+            if ext in VIDEO_EXT:
+                paths.append(_save_video(file, upload_dir))
+            else:
+                image_files.append(file)
+        if image_files:
+            paths.extend(photos.save_uploads(image_files, upload_dir))
+        if not paths:
+            raise photos.PhotoError("No photo or video provided")
     except Exception as exc:
         if charge == "credit":
             store.refund_credit(customer_id)
@@ -126,7 +171,7 @@ def create_job():
             return jsonify({"success": False, "message": str(exc)}), 400
         raise
 
-    job_id = job_service.create(_owner_id(), photo_paths, customer_id, charge)
+    job_id = job_service.create(_owner_id(), paths, customer_id, charge, height_cm)
     return jsonify({"success": True, "job_id": job_id, "entitlement": store.summary(customer_id)}), 202
 
 
