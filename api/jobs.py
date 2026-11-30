@@ -47,17 +47,18 @@ class JobService:
         return os.path.join(self.jobs_dir, job_id)
 
     def create(self, owner_id: str, photo_paths: List[str],
-               customer_id: Optional[str], charge: Optional[str]) -> str:
+               customer_id: Optional[str], charge: Optional[str],
+               height_cm: float) -> str:
         job_id = str(uuid.uuid4())
         os.makedirs(self.job_dir(job_id), exist_ok=True)
         with self.engine.begin() as conn:
             conn.execute(jobs.insert().values(
                 id=job_id, owner_id=owner_id, status="queued", stage="queued",
-                reference_height_cm=0,
+                reference_height_cm=int(round(float(height_cm))),
                 video_path=json.dumps(photo_paths),
                 customer_id=customer_id, charged=1 if charge == "credit" else 0,
             ))
-        self.executor.submit(self._execute, job_id, photo_paths)
+        self.executor.submit(self._execute, job_id, photo_paths, float(height_cm))
         self.cleanup_expired()
         return job_id
 
@@ -80,19 +81,19 @@ class JobService:
         with self.engine.begin() as conn:
             conn.execute(update(jobs).where(jobs.c.id == job_id).values(updated_at=utcnow(), **values))
 
-    def _execute(self, job_id: str, photo_paths: List[str]):
+    def _execute(self, job_id: str, photo_paths: List[str], height_cm: float):
         started = time.monotonic()
         self._set(job_id, status="running", stage="photos")
         try:
-            result = self.runner(photo_paths, self.job_dir(job_id), self.config,
-                                 on_stage=lambda stage: self._set(job_id, stage=stage))
-            height = 0
-            try:
-                height = int(round(float(result["measurements"]["height"]["value_cm"])))
-            except (KeyError, TypeError, ValueError):
-                pass
-            self._set(job_id, status="completed", stage="done", result_json=json.dumps(result),
-                      error=None, reference_height_cm=height)
+            result = self.runner(
+                photo_paths, self.job_dir(job_id), self.config,
+                on_stage=lambda stage: self._set(job_id, stage=stage),
+                height_cm=height_cm,
+            )
+            self._set(
+                job_id, status="completed", stage="done", result_json=json.dumps(result),
+                error=None, reference_height_cm=int(round(float(height_cm))),
+            )
             logger.info("Job %s completed in %.1fs", job_id, time.monotonic() - started)
         except PipelineError as exc:
             self._fail(job_id, str(exc) or "Could not process the photos")
