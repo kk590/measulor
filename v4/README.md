@@ -1,25 +1,37 @@
 # Measulor V4
 
-CPU app for Render. 3D reconstruction is a separate RunPod GPU worker. The existing Flask app at the repo root is unchanged.
+Render runs the CPU app. A GPU machine you control does the 3D step. RunPod is not used.
 
 ## Render
 
-1. New Web Service, root directory `v4`.
-2. Build: `pip install -r requirements.txt`
-3. Start: `uvicorn app:app --host 0.0.0.0 --port $PORT`
-4. Env: `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT` (the RunPod runsync URL). Do not commit either value.
+Root directory `v4`.
 
-`render.yaml` in this folder matches that.
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn app:app --host 0.0.0.0 --port $PORT`
+- `GPU_ENDPOINT`: full URL of the worker, for example `https://your-gpu-host/reconstruct`
+- `GPU_API_KEY`: optional shared secret. Set the same value on the GPU box.
 
-## RunPod
+If the GPU is down, `/upload-video` still saves the customer and marks the row `fallback`. Those numbers are stature estimates, not mesh slices.
 
-1. Build `v4/runpod/Dockerfile` on a Serverless endpoint.
-2. GPU T4, 1 worker, idle timeout 5 seconds, max workers 2.
-3. Download the official ROMP `rom-p.pth` checkpoint into the image or a network volume and set `ROMP_CHECKPOINT`. The weights are not in this repo.
-4. Set Render `RUNPOD_ENDPOINT` to `https://api.runpod.ai/v2/<endpoint-id>/runsync`.
+## GPU box
 
-If RunPod is down or the checkpoint is missing, `/upload-video` still returns a customer row marked `fallback`. Those numbers are stature estimates, not mesh slices.
+Any machine with an NVIDIA GPU: your own PC, a lab server, or a cheap GPU VPS.
 
-## What the phone does
+```bash
+cd v4/gpu
+pip install -r requirements.txt
+pip install rom-p
+export GPU_API_KEY=choose-a-secret
+export ROMP_CHECKPOINT=/path/to/rom-p.pth
+uvicorn app:app --host 0.0.0.0 --port 8000
+```
 
-The page reads a short video locally, keeps up to 15 sharp JPEGs (Laplacian variance above 100), and uploads only those frames plus name, phone, height, gender, cloth, and body type.
+Docker image: `v4/gpu/Dockerfile`.
+
+The phone uploads 15 JPEGs to Render. Render forwards them as JSON to `GPU_ENDPOINT`.
+
+## Idle shutdown with dstack
+
+`v4/dstack.yml` is the same worker as a dstack service with `replicas: 0..1`, so the GPU can scale to zero when idle. Point `GPU_ENDPOINT` at the URL dstack prints.
+
+SkyPilot, Cog, and BentoML are not wired in. This HTTP worker is what Render calls. You can wrap that container later without changing the Render app.

@@ -1,0 +1,22 @@
+type: service
+
+name: measulor-3d
+
+python: "3.10"
+
+port: 8000
+
+env:
+  - GPU_API_KEY
+  - ROMP_CHECKPOINT
+
+commands:
+  - pip install -r gpu/requirements.txt
+  - pip install rom-p || true
+  - uvicorn gpu.app:app --host 0.0.0.0 --port 8000
+
+resources:
+  gpu: 16GB
+
+# Stop the GPU when nothing is calling it. dstack scale-to-zero.
+replicas: 0..1

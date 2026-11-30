@@ -1,8 +1,4 @@
-"""RunPod serverless handler. ROMP runs only when this image is on a GPU.
-
-Returns an error dict (not a crash) when the checkpoint is missing so Render
-can switch to the labeled fallback.
-"""
+"""GPU reconstruction. No RunPod. Render calls POST /reconstruct."""
 
 from __future__ import annotations
 
@@ -150,7 +146,3 @@ def handler(job):
     except Exception as exc:
         return {"ok": False, "error": str(exc), "trace": traceback.format_exc()[-1500:]}
 
-
-if __name__ == "__main__":
-    import runpod  # type: ignore
-    runpod.serverless.start({"handler": handler})

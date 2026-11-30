@@ -63,21 +63,17 @@ def _fallback(height_cm: float, cloth_type: str, body_type: str) -> dict:
     }
 
 
-def _call_runpod(payload: dict) -> dict:
-    endpoint = os.environ.get("RUNPOD_ENDPOINT", "").strip()
-    key = os.environ.get("RUNPOD_API_KEY", "").strip()
-    if not endpoint or not key:
-        raise RuntimeError("RUNPOD_ENDPOINT or RUNPOD_API_KEY is not set")
-    response = requests.post(
-        endpoint,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json={"input": payload},
-        timeout=90,
-    )
+def _call_gpu(payload: dict) -> dict:
+    endpoint = os.environ.get("GPU_ENDPOINT", "").strip()
+    if not endpoint:
+        raise RuntimeError("GPU_ENDPOINT is not set")
+    headers = {"Content-Type": "application/json"}
+    key = os.environ.get("GPU_API_KEY", "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    response = requests.post(endpoint, headers=headers, json=payload, timeout=120)
     response.raise_for_status()
-    body = response.json()
-    # RunPod runsync wraps the handler return value under output.
-    output = body.get("output", body)
+    output = response.json()
     if not isinstance(output, dict) or not output.get("ok"):
         raise RuntimeError(output.get("error") if isinstance(output, dict) else "GPU job failed")
     output["mode"] = "3d"
@@ -137,7 +133,7 @@ async def upload_video(
         "body_type": body_type,
     }
     try:
-        result = _call_runpod(payload)
+        result = _call_gpu(payload)
     except Exception as exc:
         result = _fallback(height_cm, cloth_type, body_type)
         result["gpu_error"] = str(exc)[:300]

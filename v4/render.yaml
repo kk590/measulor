@@ -6,9 +6,9 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
     envVars:
-      - key: RUNPOD_API_KEY
+      - key: GPU_ENDPOINT
         sync: false
-      - key: RUNPOD_ENDPOINT
+      - key: GPU_API_KEY
         sync: false
       - key: DATA_DIR
         value: /tmp/measulor-v4
