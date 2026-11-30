@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Measulor</title>
+  <style>
+    :root { color-scheme: dark; --bg:#070b14; --card:#121826; --line:#243044; --text:#e8eef8; --muted:#93a0b5; --green:#34d399; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Inter, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+    main { max-width: 420px; margin: 0 auto; padding: 20px 16px 48px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 16px; }
+    label { display:block; font-size:.85rem; color:var(--muted); margin: 10px 0 4px; }
+    input, select, button { width:100%; font: inherit; border-radius: 10px; }
+    input, select { background:#0c1220; color:var(--text); border:1px solid var(--line); padding: 12px; }
+    button { border:0; padding: 14px; font-weight: 700; background: #2563eb; color: white; margin-top: 12px; }
+    button.ghost { background: transparent; border: 1px solid var(--line); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 14px 0; }
+    .thumbs { display:flex; gap:6px; overflow-x:auto; }
+    .thumbs img { height: 72px; border-radius: 8px; }
+    table { width:100%; border-collapse: collapse; }
+    td { padding: 8px 4px; border-bottom: 1px solid var(--line); }
+    td:last-child { color: var(--green); font-weight: 700; font-size: 1.05rem; text-align: right; }
+    .err { color: #fca5a5; }
+    #view { width: 100%; height: 220px; background:#000; border-radius: 12px; display:none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Measulor</h1>
+  <p class="sub">Video to 3D. The tape stays in the drawer. About 30 seconds.</p>
+  <form id="form">
+    <label>Customer name</label>
+    <input name="name" required maxlength="80">
+    <label>Phone</label>
+    <input name="phone" required maxlength="20">
+    <label>Height (cm)</label>
+    <input name="height_cm" type="number" min="120" max="220" step="0.5" value="175" required>
+    <label>Gender</label>
+    <select name="gender"><option>male</option><option>female</option></select>
+    <label>Cloth type</label>
+    <select name="cloth_type">
+      <option>shirt</option><option>blouse</option><option>sherwani</option><option>suit</option><option>pant</option>
+    </select>
+    <label>Body type</label>
+    <select name="body_type"><option>slim</option><option selected>normal</option><option>heavy</option></select>
+    <div class="card">1. Hold an A4 sheet on the chest for 2 seconds. 2. Turn slowly through a full circle in about 10 seconds. 3. Keep the phone about 2 metres away. Full body, tight clothes, plain background, 720p.</div>
+    <label>Record about 10 seconds</label>
+    <input id="video" type="file" accept="video/*" capture="camcorder" required>
+    <div id="thumbs" class="thumbs"></div>
+    <button type="submit" id="go">Get 3D measurements</button>
+  </form>
+  <p id="status"></p>
+  <p id="error" class="err"></p>
+  <canvas id="view"></canvas>
+  <section id="result" class="card" hidden>
+    <h2>Result</h2>
+    <p id="note"></p>
+    <table>
+      <thead><tr><th>Measure</th><th>3D raw</th><th>Cutting</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="sub">For blouse and sherwani, one trial fitting is still recommended. Girth is a slice of the 3D body, not a tape, and clothes add error.</p>
+    <button type="button" id="again" class="ghost">New measurement</button>
+  </section>
+  <section class="card">
+    <h2>Customers</h2>
+    <div id="list"></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

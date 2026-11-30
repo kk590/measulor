@@ -1,0 +1,144 @@
+const $ = (id) => document.getElementById(id);
+const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
+
+function laplacianVariance(canvas) {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const { width, height } = canvas;
+  const img = ctx.getImageData(0, 0, width, height).data;
+  const step = 2;
+  let sum = 0;
+  let sum2 = 0;
+  let n = 0;
+  const grayAt = (x, y) => {
+    const i = (y * width + x) * 4;
+    return img[i] * 0.299 + img[i + 1] * 0.587 + img[i + 2] * 0.114;
+  };
+  for (let y = 1; y < height - 1; y += step) {
+    for (let x = 1; x < width - 1; x += step) {
+      const v = grayAt(x, y - 1) + grayAt(x - 1, y) + grayAt(x + 1, y) + grayAt(x, y + 1) - 4 * grayAt(x, y);
+      sum += v;
+      sum2 += v * v;
+      n += 1;
+    }
+  }
+  const mean = sum / n;
+  return sum2 / n - mean * mean;
+}
+
+function seek(video, time) {
+  return new Promise((resolve) => {
+    const onSeek = () => { video.removeEventListener("seeked", onSeek); resolve(); };
+    video.addEventListener("seeked", onSeek);
+    video.currentTime = Math.min(Math.max(time, 0), Math.max(video.duration - 0.05, 0));
+  });
+}
+
+async function grab(video, canvas, time) {
+  await seek(video, time);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return { score: laplacianVariance(canvas), blob: await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82)) };
+}
+
+async function keyframes(file) {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.src = url;
+  video.muted = true;
+  video.playsInline = true;
+  await new Promise((resolve, reject) => {
+    video.onloadedmetadata = resolve;
+    video.onerror = () => reject(new Error("Could not read that video"));
+  });
+  const canvas = document.createElement("canvas");
+  const scale = 480 / video.videoWidth;
+  canvas.width = 480;
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const duration = video.duration || 10;
+  const times = ANGLES.map((deg) => (deg / 360) * duration * 0.9 + 0.2);
+  for (let i = 1; i <= 7; i++) times.push(duration * (0.08 + i * 0.03));
+  const kept = [];
+  for (const time of times) {
+    let best = null;
+    for (const offset of [0, 0.12, -0.12, 0.25]) {
+      const shot = await grab(video, canvas, time + offset);
+      if (!best || shot.score > best.score) best = shot;
+    }
+    if (best && best.score > 100 && best.blob) kept.push(best);
+    if (kept.length >= 15) break;
+  }
+  URL.revokeObjectURL(url);
+  if (kept.length < 8) throw new Error("Not enough sharp frames. Hold the phone steady and turn slowly in good light.");
+  return kept.slice(0, 15);
+}
+
+async function refreshList() {
+  const res = await fetch("/measurements");
+  const body = await res.json();
+  $("list").textContent = (body.customers || []).slice(0, 12).map((row) => {
+    const mode = row.result && row.result.mode === "3d" ? "3D" : "fallback";
+    return row.name + " · " + row.cloth_type + " · " + mode;
+  }).join("\n") || "No customers yet";
+}
+
+function showResult(customer) {
+  const result = customer.result || {};
+  const measured = (result.measurements || {});
+  const raw = measured.raw || {};
+  const final = measured.final || {};
+  const keys = ["chest", "waist", "hip", "shoulder", "sleeve", "neck", "pant_length"];
+  $("rows").replaceChildren();
+  keys.forEach((key) => {
+    const tr = document.createElement("tr");
+    [key.replace("_", " "), raw[key] ?? "–", final[key] ?? "–"].forEach((text, i) => {
+      const td = document.createElement("td");
+      td.textContent = i === 0 ? text : (text === "–" ? text : text + " cm");
+      tr.appendChild(td);
+    });
+    $("rows").appendChild(tr);
+  });
+  $("note").textContent = result.note || (result.mode === "3d"
+    ? "3D slice on the reconstructed body. Cutting sizes subtract a small cloth allowance."
+    : "Fallback Mode - Approximate");
+  $("result").hidden = false;
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("error").textContent = "";
+  $("go").disabled = true;
+  try {
+    const file = $("video").files[0];
+    $("status").textContent = "Picking 15 sharp frames on this phone...";
+    const frames = await keyframes(file);
+    $("thumbs").replaceChildren();
+    frames.forEach((frame) => {
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(frame.blob);
+      $("thumbs").appendChild(img);
+    });
+    const data = new FormData($("form"));
+    data.delete("video");
+    frames.forEach((frame, i) => data.append("frames", frame.blob, "frame-" + i + ".jpg"));
+    $("status").textContent = "Making the 3D model... this usually takes 10 to 15 seconds.";
+    const res = await fetch("/upload-video", { method: "POST", body: data });
+    const body = await res.json();
+    if (!res.ok || body.ok === false) throw new Error(body.message || "Upload failed");
+    showResult(body.customer);
+    $("status").textContent = "";
+    refreshList();
+  } catch (err) {
+    $("error").textContent = err.message || "Something went wrong";
+    $("status").textContent = "";
+  } finally {
+    $("go").disabled = false;
+  }
+});
+
+$("again").addEventListener("click", () => {
+  $("result").hidden = true;
+  $("form").reset();
+  $("thumbs").replaceChildren();
+});
+
+refreshList();
