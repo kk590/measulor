@@ -3,16 +3,18 @@
   const STAGES = ["photos", "pose", "measurements"];
   const STAGE_TEXT = {
     queued: "Waiting for a free worker...",
-    photos: "Reading your photos...",
-    pose: "Detecting body pose landmarks...",
-    measurements: "Estimating height & computing measurements...",
+    photos: "Dropping blurry frames...",
+    pose: "Finding the body...",
+    measurements: "Scaling to the height you entered...",
   };
   let payment = { required: false };
   let pollTimer = null;
 
   function showError(message) {
-    $("error").textContent = message;
-    $("error").hidden = !message;
+    const el = $("error");
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = !message;
   }
 
   async function api(path, options = {}) {
@@ -23,14 +25,14 @@
   }
 
   function renderEntitlement(entitlement) {
-    if (!payment.required) return;
+    if (!payment.required || !$("billing")) return;
     $("billing").hidden = false;
     let text = `Subscribe for ${payment.price_label} to get unlimited scans.`;
     if (entitlement.subscription_active) text = `Subscription active (${payment.price_label}): unlimited scans.`;
     else if (entitlement.scans_remaining > 0) text = `${entitlement.scans_remaining} scan(s) remaining.`;
     $("billing-status").textContent = text;
-    $("portal-btn").hidden = !entitlement.customer;
-    $("buy-btn").hidden = entitlement.subscription_active;
+    if ($("portal-btn")) $("portal-btn").hidden = !entitlement.customer;
+    if ($("buy-btn")) $("buy-btn").hidden = entitlement.subscription_active;
   }
 
   async function claim(transactionId, email = "", attempt = 0) {
@@ -41,7 +43,7 @@
     });
     if (ok) { showError(""); renderEntitlement(body.entitlement); return; }
     if (status === 409 && attempt < 10) { setTimeout(() => claim(transactionId, email, attempt + 1), 2000); return; }
-    if (body.email_required) {
+    if (body.email_required && $("restore-details")) {
       $("restore-details").open = true;
       $("restore-txn").value = transactionId;
       $("restore-email").focus();
@@ -51,10 +53,10 @@
 
   async function initPayments() {
     const { body } = await api("/api/payments/config");
-    payment = body;
-    if (!payment.required) return;
+    payment = body || {};
+    if (!payment.required || !$("buy-btn")) return;
     $("buy-btn").textContent = `Subscribe \u2013 ${payment.price_label}`;
-    renderEntitlement(payment.entitlement);
+    renderEntitlement(payment.entitlement || {});
     claimFromRedirect();
     if (!window.Paddle || !payment.client_token) {
       if (!payment.checkout_url) {
@@ -94,45 +96,63 @@
     return url.toString();
   }
 
-  $("buy-btn").addEventListener("click", () => {
-    if (payment.checkout_url) {
-      window.location.href = hostedCheckoutUrl();
-      return;
-    }
-    Paddle.Checkout.open({ items: [{ priceId: payment.price_id, quantity: 1 }] });
-  });
+  if ($("buy-btn")) {
+    $("buy-btn").addEventListener("click", () => {
+      if (payment.checkout_url) {
+        window.location.href = hostedCheckoutUrl();
+        return;
+      }
+      Paddle.Checkout.open({ items: [{ priceId: payment.price_id, quantity: 1 }] });
+    });
+  }
+  if ($("portal-btn")) {
+    $("portal-btn").addEventListener("click", async () => {
+      const { ok, body } = await api("/api/payments/portal", { method: "POST" });
+      if (ok && body.url) window.open(body.url, "_blank", "noopener");
+      else showError(body.message || "Could not open billing portal");
+    });
+  }
 
-  $("portal-btn").addEventListener("click", async () => {
-    const { ok, body } = await api("/api/payments/portal", { method: "POST" });
-    if (ok && body.url) window.open(body.url, "_blank", "noopener");
-    else showError(body.message || "Could not open billing portal");
-  });
+  const uploadForm = $("upload-form");
+  if (uploadForm && !$("height-cm")) {
+    const wrap = document.createElement("label");
+    wrap.className = "muted";
+    wrap.style.display = "block";
+    wrap.style.marginTop = "14px";
+    wrap.innerHTML = 'Person height (cm) <input id="height-cm" type="number" min="120" max="220" step="0.5" required placeholder="175" style="margin-left:8px;padding:8px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.35);background:#0b1020;color:#e6edf7;width:7rem">';
+    const actions = uploadForm.querySelector(".form-actions");
+    uploadForm.insertBefore(wrap, actions);
+  }
 
   const dropzone = $("dropzone");
-  $("photos").addEventListener("change", () => {
-    const files = $("photos").files;
-    dropzone.classList.toggle("has-file", Boolean(files && files.length));
-    $("dz-title").textContent = files && files.length
-      ? `${files.length} photo${files.length > 1 ? "s" : ""} selected`
-      : "Drop photos here or browse";
-  });
-  ["dragenter", "dragover"].forEach((type) => dropzone.addEventListener(type, (event) => {
-    event.preventDefault();
-    dropzone.classList.add("dragover");
-  }));
-  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
-  dropzone.addEventListener("drop", (event) => {
-    event.preventDefault();
-    dropzone.classList.remove("dragover");
-    if (!event.dataTransfer || !event.dataTransfer.files.length) return;
-    $("photos").files = event.dataTransfer.files;
-    $("photos").dispatchEvent(new Event("change"));
-  });
+  if ($("photos") && dropzone) {
+    $("photos").addEventListener("change", () => {
+      const files = $("photos").files;
+      dropzone.classList.toggle("has-file", Boolean(files && files.length));
+      $("dz-title").textContent = files && files.length
+        ? `${files.length} photo${files.length > 1 ? "s" : ""} selected`
+        : "Drop photos here or browse";
+    });
+    ["dragenter", "dragover"].forEach((type) => dropzone.addEventListener(type, (event) => {
+      event.preventDefault();
+      dropzone.classList.add("dragover");
+    }));
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (!event.dataTransfer || !event.dataTransfer.files.length) return;
+      $("photos").files = event.dataTransfer.files;
+      $("photos").dispatchEvent(new Event("change"));
+    });
+  }
 
-  $("restore-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    claim($("restore-txn").value.trim(), $("restore-email").value.trim());
-  });
+  if ($("restore-form")) {
+    $("restore-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      claim($("restore-txn").value.trim(), $("restore-email").value.trim());
+    });
+  }
 
   function setStage(stage) {
     const current = STAGES.indexOf(stage);
@@ -168,8 +188,10 @@
       tbody.appendChild(row);
     });
     $("confidence").textContent = `Confidence: ${result.confidence}`;
-    const n = result.photos_used || result.photos?.count;
-    $("model-stats").textContent = n ? `Processed ${n} photo(s). Height estimated from pose.` : "";
+    const anchor = result.scale && result.scale.known_cm;
+    $("model-stats").textContent = anchor
+      ? `Scaled to ${anchor} cm. Girths are 2\u03c0r on the body widths. No points tapped.`
+      : (result.note || "");
     $("results").hidden = false;
   }
 
@@ -184,13 +206,13 @@
 
   async function poll(jobId) {
     remember(jobId);
-    $("submit-btn").disabled = true;
-    $("progress").hidden = false;
+    if ($("submit-btn")) $("submit-btn").disabled = true;
+    if ($("progress")) $("progress").hidden = false;
     const { ok, body } = await api(`/api/jobs/${jobId}`);
     if (!ok) { finish(); showError(body.message || "Lost track of the job"); return; }
     const job = body.job;
     setStage(job.stage);
-    $("status").textContent = STAGE_TEXT[job.stage] || "";
+    if ($("status")) $("status").textContent = STAGE_TEXT[job.stage] || "";
     if (job.status === "completed") { finish(); renderResults(job); return; }
     if (job.status === "failed") { finish(); showError(job.error); refreshEntitlement(); return; }
     pollTimer = setTimeout(() => poll(jobId), 1500);
@@ -199,42 +221,50 @@
   function finish() {
     clearTimeout(pollTimer);
     remember(null);
-    $("progress").hidden = true;
-    $("submit-btn").disabled = false;
+    if ($("progress")) $("progress").hidden = true;
+    if ($("submit-btn")) $("submit-btn").disabled = false;
   }
 
   async function refreshEntitlement() {
     if (!payment.required) return;
     const { body } = await api("/api/payments/config");
-    renderEntitlement(body.entitlement);
+    renderEntitlement(body.entitlement || {});
   }
 
-  $("upload-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    showError("");
-    $("results").hidden = true;
-    const form = new FormData();
-    const files = $("photos").files;
-    if (!files || !files.length) {
-      showError("Select at least one photo");
-      return;
-    }
-    for (let i = 0; i < files.length; i++) form.append("photos", files[i]);
-    $("submit-btn").disabled = true;
-    $("progress").hidden = false;
-    $("status").textContent = "Uploading photos...";
-    const { ok, body } = await api("/api/jobs", { method: "POST", body: form });
-    if (!ok) {
-      finish();
-      showError(body.message || "Upload failed");
-      if (body.payment_required) $("billing").scrollIntoView({ behavior: "smooth" });
-      return;
-    }
-    renderEntitlement(body.entitlement);
-    poll(body.job_id);
-  });
+  if (uploadForm) {
+    uploadForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      showError("");
+      if ($("results")) $("results").hidden = true;
+      const height = parseFloat(($("height-cm") || {}).value);
+      if (!height || height < 120 || height > 220) {
+        showError("Enter the person's height in cm. The tailor's height is the scale.");
+        return;
+      }
+      const form = new FormData();
+      const files = $("photos").files;
+      if (!files || !files.length) {
+        showError("Select at least one photo");
+        return;
+      }
+      for (let i = 0; i < files.length; i++) form.append("photos", files[i]);
+      form.append("height_cm", String(height));
+      $("submit-btn").disabled = true;
+      $("progress").hidden = false;
+      $("status").textContent = "Uploading...";
+      const { ok, body } = await api("/api/jobs", { method: "POST", body: form });
+      if (!ok) {
+        finish();
+        showError(body.message || "Upload failed");
+        if (body.payment_required && $("billing")) $("billing").scrollIntoView({ behavior: "smooth" });
+        return;
+      }
+      renderEntitlement(body.entitlement || {});
+      poll(body.job_id);
+    });
+  }
 
-  initPayments().catch(() => showError("Could not load billing information"));
+  initPayments().catch(() => {});
   let activeJob = null;
   try { activeJob = localStorage.getItem(JOB_KEY); } catch (_) { /* storage blocked */ }
   if (activeJob) poll(activeJob);
