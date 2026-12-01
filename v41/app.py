@@ -59,18 +59,15 @@ def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str,
         if len(pts):
             clouds.append(pts)
         tmp.unlink(missing_ok=True)
-    if not clouds or ENGINE.mode == "none" and source == "height":
-        # Relative depth is not a body scan. Prefer the labeled formula unless
-        # the native model actually ran.
-        if ENGINE.mode != "cpp":
-            measured = height_formula(height_cm, cloth, body)
-            return {
-                "mode": "fallback",
-                "note": "Fallback Mode - Approximate. The depth model is not loaded, so these are not a 3D slice.",
-                "measurements": measured,
-                "preview": [],
-                "engine": ENGINE.mode,
-            }
+    if ENGINE.mode != "cpp" or not clouds:
+        measured = height_formula(height_cm, cloth, body)
+        return {
+            "mode": "fallback",
+            "note": "Fallback Mode - Approximate. The depth model is not loaded, so these are not a 3D slice.",
+            "measurements": measured,
+            "preview": [],
+            "engine": ENGINE.mode,
+        }
     cloud = np.concatenate(clouds, axis=0)
     if len(cloud) > 50000:
         cloud = cloud[:: max(1, len(cloud) // 50000)]
