@@ -167,8 +167,11 @@ async function openCamera() {
     video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
   });
   const live = $("live");
+  const stage = $("stage");
   live.srcObject = cameraStream;
-  live.hidden = false;
+  stage.hidden = false;
+  $("align-text").textContent = "Align head to feet inside the box";
+  $("turn-text").textContent = "Stand about 2 metres away";
   await live.play();
 }
 
@@ -178,13 +181,14 @@ function stopCamera() {
   cameraStream = null;
   const live = $("live");
   live.srcObject = null;
+  $("stage").classList.remove("turning");
 }
 
 $("open-cam").addEventListener("click", async () => {
   $("error").textContent = "";
   try {
     await openCamera();
-    $("rec-label").textContent = "Camera is on. Stand about 2 metres away, then record.";
+    $("rec-label").textContent = "Fit the whole body in the box, then record.";
   } catch (err) {
     $("error").textContent = err.message || "Camera permission was blocked";
   }
@@ -201,8 +205,24 @@ $("record").addEventListener("click", async () => {
     recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
     const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
     recorder.start();
+    $("stage").classList.add("turning");
+    const cues = [
+      "Face the camera. Stay inside the box.",
+      "Start turning slowly to your left.",
+      "Keep turning. Show the side.",
+      "Keep turning.",
+      "Show the back. Stay inside the box.",
+      "Keep turning.",
+      "Show the other side.",
+      "Keep turning slowly.",
+      "Almost back to the front.",
+      "Face the camera again.",
+    ];
     for (let second = 10; second > 0; second -= 1) {
-      $("rec-label").textContent = "Recording " + second + "s. Turn slowly through a full circle.";
+      const cue = cues[10 - second];
+      $("align-text").textContent = "Stay inside the box";
+      $("turn-text").textContent = second + "s · " + cue;
+      $("rec-label").textContent = cue;
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
     recorder.stop();

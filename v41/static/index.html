@@ -62,7 +62,31 @@
     button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
     .thumbs { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; }
     .thumbs img { height: 78px; width: 52px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
-    #live { width: 100%; max-height: 360px; background: #05080f; border-radius: 12px; margin-top: 12px; object-fit: cover; }
+
+    #live { width: 100%; height: 100%; object-fit: cover; background: #05080f; display: block; }
+    .stage { position: relative; margin-top: 12px; border-radius: 16px; overflow: hidden; background: #05080f; aspect-ratio: 3/4; }
+    .stage[hidden] { display: none; }
+    .align { position: absolute; inset: 0; pointer-events: none; }
+    .box {
+      position: absolute; left: 22%; right: 22%; top: 6%; bottom: 6%;
+      border: 2px solid rgba(52, 211, 153, .95);
+      border-radius: 80px 80px 28px 28px;
+      box-shadow: 0 0 0 2000px rgba(0, 0, 0, .28);
+    }
+    .box::before, .box::after {
+      content: ""; position: absolute; left: 12%; right: 12%; height: 1px; background: rgba(96, 165, 250, .7);
+    }
+    .box::before { top: 18%; }
+    .box::after { top: 46%; }
+    .align p {
+      position: absolute; left: 8px; right: 8px; margin: 0;
+      text-align: center; font-weight: 700; text-shadow: 0 1px 4px #000;
+    }
+    #align-text { top: 10px; color: #e8eef8; font-size: .92rem; }
+    #turn-text { bottom: 12px; color: #34d399; font-size: 1rem; }
+    .stage.turning .box { animation: pulse 1s ease-in-out infinite; }
+    @keyframes pulse { 50% { border-color: #60a5fa; } }
+
     #status { min-height: 1.2em; color: var(--blue); }
     .err { color: #fca5a5; }
     #view { width: 100%; height: 240px; border-radius: 12px; background: #05080f; display: none; margin-bottom: 12px; }
@@ -128,7 +152,14 @@
       <li><span class="num">3</span><span><b>Turn slowly</b> through a full circle in about 10 seconds. Tight clothes for blouse and sherwani.</span></li>
     </ol>
 
-    <video id="live" playsinline autoplay muted hidden></video>
+    <div id="stage" class="stage" hidden>
+      <video id="live" playsinline autoplay muted></video>
+      <div class="align">
+        <div class="box"></div>
+        <p id="align-text">Align head to feet inside the box</p>
+        <p id="turn-text">Hold still, then turn</p>
+      </div>
+    </div>
     <button type="button" id="open-cam">Open camera</button>
     <button type="button" id="record" class="ghost">Record 10 seconds</button>
     <p id="rec-label" class="sub"></p>
