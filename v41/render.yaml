@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: measulor-v41
+    runtime: docker
+    rootDir: v41
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    envVars:
+      - key: DATA_DIR
+        value: /tmp/measulor-v41
+      - key: DEPTH_LIB
+        value: /app/libdepthanything.so
+      - key: DEPTH_MODEL
+        value: /app/model.gguf
