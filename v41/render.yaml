@@ -4,11 +4,9 @@ services:
     runtime: docker
     rootDir: v41
     dockerfilePath: ./Dockerfile
+    dockerContext: .
     plan: starter
+    healthCheckPath: /health
     envVars:
       - key: DATA_DIR
         value: /tmp/measulor-v41
-      - key: DEPTH_LIB
-        value: /app/libdepthanything.so
-      - key: DEPTH_MODEL
-        value: /app/model.gguf

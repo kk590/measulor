@@ -11,7 +11,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libgl1 libglib2.0-0 libgomp1 libxcb1 curl util-linux \
+        libgl1 libglib2.0-0 libgomp1 libxcb1 curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -39,9 +39,7 @@ COPY api ./api
 COPY main.py gunicorn.conf.py ./
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN useradd --create-home --uid 10001 measulor \
-    && mkdir -p /app/data /home/measulor \
-    && chown -R measulor:measulor /app/data /home/measulor \
+RUN mkdir -p /app/data \
     && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 5000
