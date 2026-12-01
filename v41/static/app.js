@@ -75,10 +75,29 @@ async function keyframes(file) {
 async function refreshList() {
   const res = await fetch("/measurements");
   const body = await res.json();
-  $("list").textContent = (body.customers || []).slice(0, 12).map((row) => {
-    const mode = row.result && row.result.mode === "3d" ? "3D" : "fallback";
-    return row.name + " · " + row.cloth_type + " · " + mode;
-  }).join("\n") || "No customers yet";
+  const list = $("list");
+  const rows = (body.customers || []).slice(0, 12);
+  list.replaceChildren();
+  list.className = "";
+  if (!rows.length) {
+    list.className = "sub";
+    list.textContent = "No customers yet";
+    return;
+  }
+  rows.forEach((row) => {
+    const div = document.createElement("div");
+    div.className = "person";
+    const title = document.createElement("strong");
+    title.textContent = row.name || "Customer";
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = (row.result && row.result.mode) === "depth" ? "depth" : "fallback";
+    title.appendChild(tag);
+    const meta = document.createElement("span");
+    meta.textContent = [row.cloth_type, row.height_cm ? row.height_cm + " cm" : ""].filter(Boolean).join(" · ");
+    div.append(title, meta);
+    list.appendChild(div);
+  });
 }
 
 function showResult(customer) {
@@ -90,7 +109,8 @@ function showResult(customer) {
   $("rows").replaceChildren();
   keys.forEach((key) => {
     const tr = document.createElement("tr");
-    [key.replace("_", " "), raw[key] ?? "–", final[key] ?? "–"].forEach((text, i) => {
+    const labels = { chest: "Chest", waist: "Waist", hip: "Hip", shoulder: "Shoulder", sleeve: "Sleeve", neck: "Neck", pant_length: "Pant length" };
+    [labels[key] || key, raw[key] ?? "–", final[key] ?? "–"].forEach((text, i) => {
       const td = document.createElement("td");
       td.textContent = i === 0 ? text : (text === "–" ? text : text + " cm");
       tr.appendChild(td);
@@ -127,6 +147,11 @@ function showResult(customer) {
   }
   $("result").hidden = false;
 }
+
+$("video").addEventListener("change", () => {
+  const file = $("video").files && $("video").files[0];
+  $("file-title").textContent = file ? file.name : "Record a 10 second video";
+});
 
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();

@@ -5,69 +5,154 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Measulor</title>
   <style>
-    :root { color-scheme: dark; --bg:#070b14; --card:#121826; --line:#243044; --text:#e8eef8; --muted:#93a0b5; --green:#34d399; }
+    :root {
+      color-scheme: dark;
+      --bg: #070b14;
+      --card: #121826;
+      --line: #243044;
+      --text: #e8eef8;
+      --muted: #93a0b5;
+      --green: #34d399;
+      --blue: #60a5fa;
+    }
     * { box-sizing: border-box; }
-    body { margin:0; font-family: Inter, system-ui, sans-serif; background:var(--bg); color:var(--text); }
-    main { max-width: 420px; margin: 0 auto; padding: 20px 16px 48px; }
-    h1 { font-size: 1.6rem; margin: 0 0 4px; }
-    .sub { color: var(--muted); margin: 0 0 16px; }
-    label { display:block; font-size:.85rem; color:var(--muted); margin: 10px 0 4px; }
-    input, select, button { width:100%; font: inherit; border-radius: 10px; }
-    input, select { background:#0c1220; color:var(--text); border:1px solid var(--line); padding: 12px; }
-    button { border:0; padding: 14px; font-weight: 700; background: #2563eb; color: white; margin-top: 12px; }
-    button.ghost { background: transparent; border: 1px solid var(--line); }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 14px 0; }
-    .thumbs { display:flex; gap:6px; overflow-x:auto; }
-    .thumbs img { height: 72px; border-radius: 8px; }
-    table { width:100%; border-collapse: collapse; }
-    td { padding: 8px 4px; border-bottom: 1px solid var(--line); }
-    td:last-child { color: var(--green); font-weight: 700; font-size: 1.05rem; text-align: right; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, sans-serif;
+      background:
+        radial-gradient(900px 420px at 80% -10%, rgba(37, 99, 235, .28), transparent 60%),
+        var(--bg);
+      color: var(--text);
+    }
+    main { max-width: 440px; margin: 0 auto; padding: 18px 16px 56px; }
+    .brand { display: flex; align-items: center; gap: 10px; letter-spacing: .14em; font-size: .78rem; color: var(--muted); }
+    .mark { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); }
+    h1 { font-size: 1.7rem; line-height: 1.15; margin: 12px 0 6px; }
+    .sub { color: var(--muted); margin: 0 0 18px; line-height: 1.45; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 14px 0; }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; }
+    label { display: block; font-size: .78rem; color: var(--muted); margin: 12px 0 6px; }
+    input, select {
+      width: 100%;
+      font: inherit;
+      color: var(--text);
+      background: #0c1220;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid label { margin-top: 0; }
+    ol.steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    ol.steps li { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); font-size: .92rem; line-height: 1.35; }
+    ol.steps b { color: var(--text); font-weight: 600; }
+    .num { flex: 0 0 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); text-align: center; line-height: 20px; font-size: .75rem; color: var(--blue); }
+    .file {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 84px; border: 1px dashed #3b4d68; border-radius: 12px;
+      color: var(--text); background: #0c1220; cursor: pointer; text-align: center; padding: 12px;
+    }
+    .file input { display: none; }
+    .file small { display: block; color: var(--muted); font-size: .78rem; margin-top: 4px; }
+    button {
+      width: 100%; border: 0; border-radius: 12px; padding: 14px;
+      font: inherit; font-weight: 700; color: white; background: #2563eb; margin-top: 14px;
+    }
+    button:disabled { opacity: .55; }
+    button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+    .thumbs { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; }
+    .thumbs img { height: 78px; width: 52px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+    #status { min-height: 1.2em; color: var(--blue); }
     .err { color: #fca5a5; }
-    #view { width: 100%; height: 220px; background:#000; border-radius: 12px; display:none; }
+    #view { width: 100%; height: 240px; border-radius: 12px; background: #05080f; display: none; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 6px 4px; }
+    th:nth-child(2), th:nth-child(3), td:nth-child(2), td:nth-child(3) { text-align: right; }
+    td { padding: 9px 4px; border-top: 1px solid var(--line); }
+    td:last-child { color: var(--green); font-weight: 700; font-size: 1.05rem; }
+    .person { padding: 10px 0; border-top: 1px solid var(--line); }
+    .person strong { display: block; }
+    .person span { color: var(--muted); font-size: .85rem; }
+    .tag { display: inline-block; margin-left: 6px; font-size: .72rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 </head>
 <body>
 <main>
-  <h1>Measulor</h1>
-  <p class="sub">Video to depth. Tape stays in the drawer. About 10 seconds of video, one CPU server.</p>
-  <form id="form">
-    <label>Customer name</label>
-    <input name="name" required maxlength="80">
+  <div class="brand"><span class="mark"></span> MEASULOR</div>
+  <h1>Measure a customer in one turn.</h1>
+  <p class="sub">Record about 10 seconds. The phone keeps the sharp frames. You get chest, waist, hip and lengths.</p>
+
+  <form id="form" class="card">
+    <h2>Customer</h2>
+    <label>Name</label>
+    <input name="name" required maxlength="80" placeholder="Customer name" autocomplete="name">
     <label>Phone</label>
-    <input name="phone" required maxlength="20">
-    <label>Height (cm)</label>
-    <input name="height_cm" type="number" min="120" max="220" step="0.5" value="175" required>
-    <label>Gender</label>
-    <select name="gender"><option>male</option><option>female</option></select>
-    <label>Cloth type</label>
-    <select name="cloth_type">
-      <option>shirt</option><option>blouse</option><option>sherwani</option><option>suit</option><option>pant</option>
-    </select>
-    <label>Body type</label>
-    <select name="body_type"><option>slim</option><option selected>normal</option><option>heavy</option></select>
-    <div class="card">1. Hold an A4 sheet on the chest for 2 seconds, or put an ArUco marker on the wall. 2. Stand about 2 metres from the phone. 3. Turn slowly through a full circle in about 10 seconds. Tight clothes for blouse and sherwani.</div>
-    <label>Record about 10 seconds</label>
-    <input id="video" type="file" accept="video/*" capture="camcorder" required>
+    <input name="phone" required maxlength="20" placeholder="Phone" inputmode="tel" autocomplete="tel">
+    <div class="grid">
+      <div>
+        <label>Height (cm)</label>
+        <input name="height_cm" type="number" min="120" max="220" step="0.5" value="175" required>
+      </div>
+      <div>
+        <label>Gender</label>
+        <select name="gender"><option value="male">Male</option><option value="female">Female</option></select>
+      </div>
+    </div>
+    <div class="grid">
+      <div>
+        <label>Cloth</label>
+        <select name="cloth_type">
+          <option value="shirt">Shirt</option>
+          <option value="blouse">Blouse</option>
+          <option value="sherwani">Sherwani</option>
+          <option value="suit">Suit</option>
+          <option value="pant">Pant</option>
+        </select>
+      </div>
+      <div>
+        <label>Body</label>
+        <select name="body_type">
+          <option value="slim">Slim</option>
+          <option value="normal" selected>Normal</option>
+          <option value="heavy">Heavy</option>
+        </select>
+      </div>
+    </div>
+
+    <h2 style="margin-top:18px">How to record</h2>
+    <ol class="steps">
+      <li><span class="num">1</span><span><b>A4 sheet on the chest</b> for 2 seconds, or an ArUco marker on the wall.</span></li>
+      <li><span class="num">2</span><span><b>Stand about 2 metres</b> from the phone. Full body, head to feet.</span></li>
+      <li><span class="num">3</span><span><b>Turn slowly</b> through a full circle in about 10 seconds. Tight clothes for blouse and sherwani.</span></li>
+    </ol>
+
+    <label class="file" id="file-label" style="margin-top:14px">
+      <input id="video" type="file" accept="video/*" capture="camcorder" required>
+      <span id="file-title">Record a 10 second video</span>
+      <small>The full video stays on the phone. Only sharp frames are sent.</small>
+    </label>
     <div id="thumbs" class="thumbs"></div>
-    <button type="submit" id="go">Get 3D measurements</button>
+    <p id="status"></p>
+    <p id="error" class="err"></p>
+    <button type="submit" id="go">Get measurements</button>
   </form>
-  <p id="status"></p>
-  <p id="error" class="err"></p>
-  <canvas id="view"></canvas>
+
   <section id="result" class="card" hidden>
-    <h2>Result</h2>
-    <p id="note"></p>
+    <h2>Cutting sheet</h2>
+    <canvas id="view"></canvas>
+    <p id="note" class="sub"></p>
     <table>
-      <thead><tr><th>Measure</th><th>Raw</th><th>Cutting</th></tr></thead>
+      <thead><tr><th>Measure</th><th>Raw</th><th>Cut</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <p class="sub">For blouse and sherwani, one trial fitting is still recommended. A depth slice is not a tape.</p>
-    <button type="button" id="again" class="ghost">New measurement</button>
+    <p class="sub">Blouse and sherwani still need one trial fitting. A photo is not a tape.</p>
+    <button type="button" id="again" class="ghost">New customer</button>
   </section>
+
   <section class="card">
-    <h2>Customers</h2>
-    <div id="list"></div>
+    <h2>Recent customers</h2>
+    <div id="list" class="sub">Loading…</div>
   </section>
 </main>
 <script src="/static/app.js"></script>
