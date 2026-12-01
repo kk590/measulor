@@ -148,9 +148,82 @@ function showResult(customer) {
   $("result").hidden = false;
 }
 
+let recordedFile = null;
+let cameraStream = null;
+
+function mimeType() {
+  const types = ["video/webm;codecs=vp8", "video/webm", "video/mp4"];
+  if (!window.MediaRecorder) return "";
+  return types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("This phone has no in-page camera. Use the upload button.");
+  }
+  if (cameraStream) return;
+  cameraStream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  const live = $("live");
+  live.srcObject = cameraStream;
+  live.hidden = false;
+  await live.play();
+}
+
+function stopCamera() {
+  if (!cameraStream) return;
+  cameraStream.getTracks().forEach((track) => track.stop());
+  cameraStream = null;
+  const live = $("live");
+  live.srcObject = null;
+}
+
+$("open-cam").addEventListener("click", async () => {
+  $("error").textContent = "";
+  try {
+    await openCamera();
+    $("rec-label").textContent = "Camera is on. Stand about 2 metres away, then record.";
+  } catch (err) {
+    $("error").textContent = err.message || "Camera permission was blocked";
+  }
+});
+
+$("record").addEventListener("click", async () => {
+  $("error").textContent = "";
+  $("record").disabled = true;
+  try {
+    await openCamera();
+    const mime = mimeType();
+    const recorder = new MediaRecorder(cameraStream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
+    const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let second = 10; second > 0; second -= 1) {
+      $("rec-label").textContent = "Recording " + second + "s. Turn slowly through a full circle.";
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    recorder.stop();
+    await stopped;
+    const type = recorder.mimeType || mime || "video/webm";
+    const ext = type.includes("mp4") ? "mp4" : "webm";
+    recordedFile = new File([new Blob(chunks, { type })], "measulor-turn." + ext, { type });
+    $("file-title").textContent = "10 second take ready";
+    $("rec-label").textContent = "Take saved on this phone. Tap Get measurements.";
+    stopCamera();
+  } catch (err) {
+    $("error").textContent = err.message || "Could not record";
+  } finally {
+    $("record").disabled = false;
+  }
+});
+
 $("video").addEventListener("change", () => {
   const file = $("video").files && $("video").files[0];
-  $("file-title").textContent = file ? file.name : "Record a 10 second video";
+  recordedFile = file || recordedFile;
+  $("file-title").textContent = file ? file.name : "Or upload a video instead";
 });
 
 $("form").addEventListener("submit", async (event) => {
@@ -158,7 +231,8 @@ $("form").addEventListener("submit", async (event) => {
   $("error").textContent = "";
   $("go").disabled = true;
   try {
-    const file = $("video").files[0];
+    const file = recordedFile || ($("video").files && $("video").files[0]);
+    if (!file) throw new Error("Record 10 seconds, or upload a video.");
     $("status").textContent = "Picking 15 sharp frames on this phone...";
     const frames = await keyframes(file);
     $("thumbs").replaceChildren();
