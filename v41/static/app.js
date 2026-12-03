@@ -1,10 +1,12 @@
 const $ = (id) => document.getElementById(id);
 const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
 
-function laplacianVariance(canvas) {
+function subjectSharpness(canvas) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const { width, height } = canvas;
   const img = ctx.getImageData(0, 0, width, height).data;
+  const x0 = Math.floor(width * 0.2);
+  const x1 = Math.ceil(width * 0.8);
   const step = 2;
   let sum = 0;
   let sum2 = 0;
@@ -14,22 +16,29 @@ function laplacianVariance(canvas) {
     return img[i] * 0.299 + img[i + 1] * 0.587 + img[i + 2] * 0.114;
   };
   for (let y = 1; y < height - 1; y += step) {
-    for (let x = 1; x < width - 1; x += step) {
+    for (let x = x0; x < x1; x += step) {
       const v = grayAt(x, y - 1) + grayAt(x - 1, y) + grayAt(x + 1, y) + grayAt(x, y + 1) - 4 * grayAt(x, y);
+      if (Math.abs(v) < 8) continue;
       sum += v;
       sum2 += v * v;
       n += 1;
     }
   }
+  if (n < 30) return 0;
   const mean = sum / n;
   return sum2 / n - mean * mean;
 }
 
 function seek(video, time) {
+  const target = Math.min(Math.max(time, 0), Math.max((video.duration || 1) - 0.05, 0));
+  if (Math.abs((video.currentTime || 0) - target) < 0.04) return Promise.resolve();
   return new Promise((resolve) => {
-    const onSeek = () => { video.removeEventListener("seeked", onSeek); resolve(); };
-    video.addEventListener("seeked", onSeek);
-    video.currentTime = Math.min(Math.max(time, 0), Math.max(video.duration - 0.05, 0));
+    const done = () => {
+      video.removeEventListener("seeked", done);
+      resolve();
+    };
+    video.addEventListener("seeked", done);
+    video.currentTime = target;
   });
 }
 
@@ -37,7 +46,7 @@ async function grab(video, canvas, time) {
   await seek(video, time);
   const ctx = canvas.getContext("2d");
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  return { score: laplacianVariance(canvas), blob: await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82)) };
+  return { score: subjectSharpness(canvas), blob: await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82)) };
 }
 
 async function keyframes(file) {
@@ -51,24 +60,26 @@ async function keyframes(file) {
     video.onerror = () => reject(new Error("Could not read that video"));
   });
   const canvas = document.createElement("canvas");
-  const scale = 480 / video.videoWidth;
+  const sourceWidth = video.videoWidth || 480;
+  const sourceHeight = video.videoHeight || 854;
+  const scale = 480 / sourceWidth;
   canvas.width = 480;
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  canvas.height = Math.max(1, Math.round(sourceHeight * scale));
   const duration = video.duration || 10;
-  const times = ANGLES.map((deg) => (deg / 360) * duration * 0.9 + 0.2);
-  for (let i = 1; i <= 7; i++) times.push(duration * (0.08 + i * 0.03));
+  const times = ANGLES.map((deg) => (deg / 360) * Math.max(duration - 0.3, 0.2));
+  for (let i = 1; i <= 7; i++) times.push(duration * (i / 8));
   const kept = [];
   for (const time of times) {
     let best = null;
-    for (const offset of [0, 0.12, -0.12, 0.25]) {
+    for (const offset of [0, 0.08, -0.08]) {
       const shot = await grab(video, canvas, time + offset);
-      if (!best || shot.score > best.score) best = shot;
+      if (shot.blob && (!best || shot.score > best.score)) best = shot;
     }
-    if (best && best.score > 100 && best.blob) kept.push(best);
+    if (best && best.blob) kept.push(best);
     if (kept.length >= 15) break;
   }
   URL.revokeObjectURL(url);
-  if (kept.length < 8) throw new Error("Not enough sharp frames. Hold the phone steady and turn slowly in good light.");
+  if (!kept.length) throw new Error("Could not read frames from that video.");
   return kept.slice(0, 15);
 }
 
