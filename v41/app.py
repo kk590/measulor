@@ -92,9 +92,16 @@ def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str,
     }
 
 
+def _page():
+    page = APP_DIR / "static" / "index.html"
+    if page.is_file():
+        return FileResponse(page)
+    return {"ok": False, "message": "The page file is missing from this image."}
+
+
 @app.get("/")
 def index():
-    return FileResponse(APP_DIR / "static" / "index.html")
+    return _page()
 
 
 @app.get("/health")
@@ -108,6 +115,7 @@ def measurements():
 
 
 @app.post("/upload")
+@app.post("/upload-video")
 async def upload(
     name: str = Form(...),
     phone: str = Form(...),
@@ -161,3 +169,12 @@ async def upload(
     rows.insert(0, row)
     _save(rows[:200])
     return {"ok": True, "customer": row}
+
+
+@app.get("/{full_path:path}")
+def page_fallback(full_path: str):
+    if full_path.startswith("static/"):
+        target = APP_DIR / full_path
+        if target.is_file():
+            return FileResponse(target)
+    return _page()

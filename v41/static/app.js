@@ -267,7 +267,10 @@ $("form").addEventListener("submit", async (event) => {
     $("status").textContent = "Making a depth cloud... about 5 seconds.";
     const res = await fetch("/upload", { method: "POST", body: data });
     const body = await res.json();
-    if (!res.ok || body.ok === false) throw new Error(body.message || "Upload failed");
+    if (!res.ok || body.ok === false) {
+      const detail = typeof body.detail === "string" ? body.detail : "";
+      throw new Error(body.message || detail || "Upload failed");
+    }
     showResult(body.customer);
     $("status").textContent = "";
     refreshList();
