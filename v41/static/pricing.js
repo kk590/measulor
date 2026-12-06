@@ -3,6 +3,25 @@ let interval = "month";
 let tiers = [];
 let picked = null;
 
+function priceLine(amount, unit, alt) {
+  const price = document.createElement("p");
+  price.className = alt ? "price alt" : "price";
+  price.append(document.createTextNode(amount));
+  const suffix = document.createElement("span");
+  suffix.textContent = unit;
+  price.appendChild(suffix);
+  return price;
+}
+
+function subscribeButton(tier, which) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = which === "year" ? "buy alt" : "buy";
+  button.textContent = which === "year" ? "Subscribe yearly" : "Subscribe monthly";
+  button.addEventListener("click", () => openCheckout(tier, which));
+  return button;
+}
+
 function render() {
   const root = $("tiers");
   root.replaceChildren();
@@ -12,12 +31,6 @@ function render() {
     const name = document.createElement("div");
     name.className = "name";
     name.textContent = tier.name;
-    const price = document.createElement("p");
-    price.className = "price";
-    price.textContent = tier.prices[interval];
-    const unit = document.createElement("span");
-    unit.textContent = interval === "year" ? " / year" : " / month";
-    price.appendChild(unit);
     const desc = document.createElement("p");
     desc.className = "sub";
     desc.textContent = tier.description;
@@ -27,32 +40,26 @@ function render() {
       li.textContent = feature;
       list.appendChild(li);
     });
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "buy";
-    button.textContent = "Subscribe";
-    button.addEventListener("click", () => openCheckout(tier));
-    card.append(name, price, desc, list, button);
+    card.append(
+      name,
+      priceLine(tier.prices.month, " / month", false),
+      priceLine(tier.prices.year, " / year", true),
+      desc,
+      list,
+      subscribeButton(tier, "month"),
+      subscribeButton(tier, "year"),
+    );
     root.appendChild(card);
   });
 }
 
-function openCheckout(tier) {
+function openCheckout(tier, which) {
   picked = tier;
+  interval = which;
   $("checkout-title").textContent = tier.name;
-  $("checkout-price").textContent = tier.prices[interval] + (interval === "year" ? " / year" : " / month");
+  $("checkout-price").textContent = tier.prices[which] + (which === "year" ? " / year" : " / month");
   $("checkout").hidden = false;
 }
-
-function setIntervalMode(next) {
-  interval = next;
-  $("month").classList.toggle("on", next === "month");
-  $("year").classList.toggle("on", next === "year");
-  render();
-}
-
-$("month").addEventListener("click", () => setIntervalMode("month"));
-$("year").addEventListener("click", () => setIntervalMode("year"));
 $("close").addEventListener("click", () => { $("checkout").hidden = true; });
 $("sheet").addEventListener("submit", (event) => {
   event.preventDefault();

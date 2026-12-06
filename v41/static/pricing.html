@@ -24,7 +24,9 @@
     .card.hot { border-color: rgba(52,211,153,.7); }
     .name { letter-spacing: .12em; font-size: .75rem; color: var(--blue); }
     .price { font-size: 1.8rem; font-weight: 800; margin: 0; }
-    .price span { font-size: .85rem; font-weight: 500; color: var(--muted); }
+    .price.alt { font-size: 1.15rem; font-weight: 700; color: var(--text); }
+    .price.alt span, .price span { font-size: .85rem; font-weight: 500; color: var(--muted); }
+    button.buy.alt { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 8px; }
     ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
     li { padding-left: 1.1rem; position: relative; }
     li::before { content: "✓"; position: absolute; left: 0; color: var(--green); }
@@ -43,12 +45,8 @@
 <main>
   <div class="brand"><span class="mark"></span> MEASULOR <a href="/">Measure</a></div>
   <h1>Plans for tailor shops</h1>
-  <p class="sub">Mock Paddle checkout. Prices are sample rupee totals. Nothing is charged.</p>
+  <p class="sub">Mock Paddle checkout. Each plan shows the monthly price and the yearly price. Nothing is charged.</p>
   <div class="pill" id="where">Mock prices · India</div>
-  <div class="toggle" role="group" aria-label="Billing period">
-    <button type="button" id="month" class="on">Monthly</button>
-    <button type="button" id="year">Yearly</button>
-  </div>
   <div class="grid" id="tiers"></div>
 </main>
 <div class="overlay" id="checkout" hidden>
