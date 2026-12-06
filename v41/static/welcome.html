@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome · Measulor</title>
+  <style>
+    :root { color-scheme: dark; --bg:#070b14; --text:#e8eef8; --muted:#93a0b5; --green:#34d399; --line:#243044; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    main { max-width: 440px; margin: 0 auto; padding: 48px 16px; }
+    a { color: var(--text); }
+    .pill { display: inline-block; color: var(--green); border: 1px solid #145c45; border-radius: 999px; padding: 4px 10px; font-size: .8rem; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="pill">Mock checkout</div>
+  <h1 id="title">You are in</h1>
+  <p id="copy">No payment was taken. This is a demo of the Paddle success page.</p>
+  <p><a href="/">Back to measuring</a> · <a href="/pricing">Plans</a></p>
+</main>
+<script>
+  const params = new URLSearchParams(location.search);
+  const tier = params.get("tier") || "Pro";
+  const interval = params.get("interval") === "year" ? "yearly" : "monthly";
+  document.getElementById("title").textContent = tier + " is ready";
+  document.getElementById("copy").textContent =
+    "Mock " + interval + " checkout finished for " + (params.get("email") || "your shop") + ". No card was charged.";
+</script>
+</body>
+</html>

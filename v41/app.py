@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from cloud import DepthEngine, height_formula, keep_person, measure_cloud, pixels_per_cm, scale_to_cm, xyz_from_depth
@@ -169,6 +169,69 @@ async def upload(
     rows.insert(0, row)
     _save(rows[:200])
     return {"ok": True, "customer": row}
+
+
+MOCK_PRICES = {
+    "INR": {
+        "label": "India",
+        "month": {"Starter": "₹199", "Pro": "₹499", "Advanced": "₹999"},
+        "year": {"Starter": "₹1,990", "Pro": "₹4,990", "Advanced": "₹9,990"},
+    }
+}
+
+TIERS = [
+    {
+        "name": "Starter",
+        "description": "For a solo tailor trying photo intake.",
+        "features": ["40 customer scans / month", "Camera turn guide", "Cutting sheet on screen"],
+    },
+    {
+        "name": "Pro",
+        "description": "For a shop that measures customers every day.",
+        "features": ["Unlimited scans", "Saved customer list", "Priority support", "Best for a busy shop"],
+        "highlighted": True,
+    },
+    {
+        "name": "Advanced",
+        "description": "For a design house with more than one seat.",
+        "features": ["Everything in Pro", "Three seats", "Onboarding call"],
+    },
+]
+
+
+def _static_page(name: str):
+    page = APP_DIR / "static" / name
+    if page.is_file():
+        return FileResponse(page)
+    return HTMLResponse("Missing " + name, status_code=500)
+
+
+@app.get("/pricing")
+def pricing_page():
+    return _static_page("pricing.html")
+
+
+@app.get("/welcome")
+def welcome_page():
+    return _static_page("welcome.html")
+
+
+@app.get("/api/mock-pricing")
+def mock_pricing():
+    book = MOCK_PRICES["INR"]
+    tiers = []
+    for tier in TIERS:
+        tiers.append({
+            "name": tier["name"],
+            "description": tier["description"],
+            "features": tier["features"],
+            "highlighted": bool(tier.get("highlighted")),
+            "prices": {
+                "month": book["month"][tier["name"]],
+                "year": book["year"][tier["name"]],
+            },
+        })
+    return {"mock": True, "country": book["label"], "currency": "INR", "tiers": tiers}
 
 
 @app.get("/{full_path:path}")
