@@ -152,6 +152,7 @@
       <li><span class="num">2</span><span><b>Stand about 2 metres</b> from the phone. Full body, head to feet.</span></li>
       <li><span class="num">3</span><span><b>Turn slowly</b> through a full circle in about 10 seconds. Tight clothes for blouse and sherwani.</span></li>
     </ol>
+    <p class="sub">Camera turn guide: keep the whole body inside the box. The prompts tell them when to turn.</p>
 
     <div id="stage" class="stage" hidden>
       <video id="live" playsinline autoplay muted></video>
@@ -187,9 +188,40 @@
     <button type="button" id="again" class="ghost">New customer</button>
   </section>
 
+  <section class="card" id="plan-card" hidden>
+    <h2 id="plan-title">Plan</h2>
+    <p id="plan-usage" class="sub"></p>
+  </section>
+
   <section class="card">
     <h2>Recent customers</h2>
     <div id="list" class="sub">Loading…</div>
+  </section>
+
+  <section class="card" id="support-card" hidden>
+    <h2>Priority support</h2>
+    <label>Note for the shop desk</label>
+    <input id="support-text" maxlength="500" placeholder="What should we look at?">
+    <button type="button" id="support-send">Send to priority support</button>
+    <p id="support-note" class="sub"></p>
+  </section>
+
+  <section class="card" id="seats-card" hidden>
+    <h2>Three seats</h2>
+    <p class="sub">Advanced includes the owner plus two more people.</p>
+    <div id="seat-list"></div>
+    <label>Staff email</label>
+    <input id="seat-email" type="email" placeholder="staff@shop.com">
+    <button type="button" id="seat-add">Add seat</button>
+    <p id="seat-note" class="sub"></p>
+  </section>
+
+  <section class="card" id="onboarding-card" hidden>
+    <h2>Onboarding call</h2>
+    <label>Phone for the call</label>
+    <input id="onboarding-phone" inputmode="tel" maxlength="20" placeholder="Phone">
+    <button type="button" id="onboarding-send">Request the call</button>
+    <p id="onboarding-note" class="sub"></p>
   </section>
 </main>
 <script src="/static/app.js"></script>

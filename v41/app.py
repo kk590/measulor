@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import uuid
@@ -20,6 +21,9 @@ APP_DIR = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR", "/tmp/measulor-v41"))
 DATA.mkdir(parents=True, exist_ok=True)
 STORE = DATA / "measurements.json"
+SHOPS = DATA / "shops.json"
+SCAN_LIMIT = {"Starter": 40, "Pro": None, "Advanced": None}
+SEAT_LIMIT = {"Starter": 1, "Pro": 1, "Advanced": 3}
 
 app = FastAPI(title="Measulor V4.1")
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
@@ -37,6 +41,45 @@ def _load() -> list:
 
 def _save(rows: list) -> None:
     STORE.write_text(json.dumps(rows))
+
+
+def _month() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
+def _load_shops() -> dict:
+    if not SHOPS.exists():
+        return {}
+    try:
+        data = json.loads(SHOPS.read_text())
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_shops(shops: dict) -> None:
+    SHOPS.write_text(json.dumps(shops))
+
+
+def _shop_view(shop_id: str, shop: dict) -> dict:
+    plan = shop.get("plan") or "Starter"
+    limit = SCAN_LIMIT.get(plan, 40)
+    used = int(shop.get("usage", {}).get(_month(), 0))
+    return {
+        "shop_id": shop_id,
+        "email": shop.get("email") or "",
+        "plan": plan,
+        "interval": shop.get("interval") or "month",
+        "scans_used": used,
+        "scan_limit": limit,
+        "scans_left": None if limit is None else max(0, limit - used),
+        "seats": shop.get("seats") or [],
+        "seat_limit": SEAT_LIMIT.get(plan, 1),
+        "saved_list": plan in {"Pro", "Advanced"},
+        "priority_support": plan in {"Pro", "Advanced"},
+        "onboarding": plan == "Advanced",
+        "onboarding_request": shop.get("onboarding"),
+    }
 
 
 def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str, body: str) -> dict:
@@ -110,8 +153,20 @@ def health():
 
 
 @app.get("/measurements")
-def measurements():
-    return {"customers": _load()}
+def measurements(shop_id: str = ""):
+    shop = _load_shops().get(shop_id) if shop_id else None
+    if not shop:
+        return {"customers": [], "locked": True, "message": "Choose a plan to use the shop tools."}
+    info = _shop_view(shop_id, shop)
+    if not info["saved_list"]:
+        return {
+            "customers": [],
+            "locked": True,
+            "message": "Saved customer list is on Pro. This plan still shows the cutting sheet.",
+            "shop": info,
+        }
+    rows = [row for row in _load() if row.get("shop_id") == shop_id][:12]
+    return {"customers": rows, "locked": False, "shop": info}
 
 
 @app.post("/upload")
@@ -123,10 +178,24 @@ async def upload(
     gender: str = Form("male"),
     cloth_type: str = Form("shirt"),
     body_type: str = Form("normal"),
+    shop_id: str = Form(""),
     frames: list[UploadFile] = File(...),
 ):
     if height_cm < 120 or height_cm > 220:
         return {"ok": False, "message": "Height must be between 120 and 220 cm"}
+    shops = _load_shops()
+    shop = shops.get(shop_id) if shop_id else None
+    if shop_id and not shop:
+        return {"ok": False, "message": "Choose a plan before measuring."}
+    if shop:
+        plan = shop.get("plan") or "Starter"
+        limit = SCAN_LIMIT.get(plan, 40)
+        used = int(shop.get("usage", {}).get(_month(), 0))
+        if limit is not None and used >= limit:
+            return {"ok": False, "message": "Starter includes 40 scans this month. Pro has unlimited scans."}
+        shop.setdefault("usage", {})[_month()] = used + 1
+        shops[shop_id] = shop
+        _save_shops(shops)
     job = DATA / uuid.uuid4().hex
     job.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -163,6 +232,7 @@ async def upload(
         "cloth_type": cloth_type,
         "body_type": body_type,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "shop_id": shop_id,
         "result": result,
     }
     rows = _load()
@@ -232,6 +302,96 @@ def mock_pricing():
             },
         })
     return {"mock": True, "country": book["label"], "currency": "INR", "tiers": tiers}
+
+
+@app.post("/api/subscribe")
+async def subscribe(
+    email: str = Form(...),
+    tier: str = Form(...),
+    interval: str = Form("month"),
+    count_pending: str = Form(""),
+    customer_id: str = Form(""),
+):
+    if tier not in SCAN_LIMIT:
+        return {"ok": False, "message": "Unknown plan"}
+    shop_id = hashlib.sha256(email.strip().lower().encode()).hexdigest()[:16]
+    shops = _load_shops()
+    shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
+    shop["email"] = email.strip()[:80]
+    shop["plan"] = tier
+    shop["interval"] = "year" if interval == "year" else "month"
+    seats = [seat for seat in shop.get("seats") or [] if seat != shop["email"]]
+    shop["seats"] = [shop["email"], *seats][: SEAT_LIMIT[tier]]
+    if count_pending == "1" and not shop.get("pending_counted"):
+        shop.setdefault("usage", {})[_month()] = int(shop.get("usage", {}).get(_month(), 0)) + 1
+        shop["pending_counted"] = True
+    shops[shop_id] = shop
+    _save_shops(shops)
+    if customer_id:
+        rows = _load()
+        for row in rows:
+            if row.get("id") == customer_id:
+                row["shop_id"] = shop_id
+        _save(rows)
+    return {"ok": True, "shop": _shop_view(shop_id, shop)}
+
+
+@app.post("/api/seats")
+async def add_seat(shop_id: str = Form(...), email: str = Form(...), remove: str = Form("")):
+    shops = _load_shops()
+    shop = shops.get(shop_id)
+    if not shop:
+        return {"ok": False, "message": "Choose a plan first."}
+    if shop.get("plan") != "Advanced":
+        return {"ok": False, "message": "Three seats are on Advanced."}
+    email = email.strip()[:80]
+    seats = list(shop.get("seats") or [])
+    owner = shop.get("email") or ""
+    if remove == "1":
+        if email == owner:
+            return {"ok": False, "message": "The owner seat stays."}
+        shop["seats"] = [seat for seat in seats if seat != email]
+    else:
+        if email in seats:
+            return {"ok": True, "shop": _shop_view(shop_id, shop)}
+        if len(seats) >= 3:
+            return {"ok": False, "message": "Advanced includes 3 seats."}
+        seats.append(email)
+        shop["seats"] = seats
+    shops[shop_id] = shop
+    _save_shops(shops)
+    return {"ok": True, "shop": _shop_view(shop_id, shop)}
+
+
+@app.post("/api/support")
+async def support(shop_id: str = Form(...), message: str = Form(...)):
+    shops = _load_shops()
+    shop = shops.get(shop_id)
+    if not shop or shop.get("plan") not in {"Pro", "Advanced"}:
+        return {"ok": False, "message": "Priority support is on Pro and Advanced."}
+    note = message.strip()[:500]
+    if not note:
+        return {"ok": False, "message": "Write a short note."}
+    shop.setdefault("support", []).insert(0, {"message": note, "at": datetime.now(timezone.utc).isoformat()})
+    shop["support"] = shop["support"][:20]
+    shops[shop_id] = shop
+    _save_shops(shops)
+    return {"ok": True, "message": "Priority support has the note."}
+
+
+@app.post("/api/onboarding")
+async def onboarding(shop_id: str = Form(...), phone: str = Form(...)):
+    shops = _load_shops()
+    shop = shops.get(shop_id)
+    if not shop or shop.get("plan") != "Advanced":
+        return {"ok": False, "message": "Onboarding calls are on Advanced."}
+    phone = phone.strip()[:20]
+    if len(phone) < 8:
+        return {"ok": False, "message": "Enter a phone number for the call."}
+    shop["onboarding"] = {"phone": phone, "at": datetime.now(timezone.utc).isoformat()}
+    shops[shop_id] = shop
+    _save_shops(shops)
+    return {"ok": True, "message": "Onboarding call requested for " + phone + "."}
 
 
 @app.get("/{full_path:path}")

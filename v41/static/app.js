@@ -84,15 +84,17 @@ async function keyframes(file) {
 }
 
 async function refreshList() {
-  const res = await fetch("/measurements");
+  const id = localStorage.getItem("measulor-shop-id") || "";
+  const res = await fetch("/measurements?shop_id=" + encodeURIComponent(id));
   const body = await res.json();
+  renderShop(body.shop);
   const list = $("list");
   const rows = (body.customers || []).slice(0, 12);
   list.replaceChildren();
   list.className = "";
-  if (!rows.length) {
+  if (body.locked || !rows.length) {
     list.className = "sub";
-    list.textContent = "No customers yet";
+    list.textContent = body.message || (rows.length ? "" : "No customers yet");
     return;
   }
   rows.forEach((row) => {
@@ -110,6 +112,103 @@ async function refreshList() {
     list.appendChild(div);
   });
 }
+
+function renderShop(shop) {
+  if (!shop) {
+    $("plan-card").hidden = true;
+    $("support-card").hidden = true;
+    $("seats-card").hidden = true;
+    $("onboarding-card").hidden = true;
+    return;
+  }
+  $("plan-card").hidden = false;
+  $("plan-title").textContent = shop.plan;
+  $("plan-usage").textContent = shop.scan_limit == null
+    ? "Unlimited scans on this plan."
+    : shop.scans_used + " of " + shop.scan_limit + " scans used this month.";
+  $("support-card").hidden = !shop.priority_support;
+  $("seats-card").hidden = shop.seat_limit < 3;
+  $("onboarding-card").hidden = !shop.onboarding;
+  const seats = $("seat-list");
+  if (seats) {
+    seats.replaceChildren();
+    (shop.seats || []).forEach((email) => {
+      const row = document.createElement("div");
+      row.className = "person";
+      row.textContent = email;
+      if (email !== shop.email) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ghost";
+        button.textContent = "Remove";
+        button.addEventListener("click", () => changeSeat(email, true));
+        row.appendChild(button);
+      }
+      seats.appendChild(row);
+    });
+  }
+  if (shop.onboarding_request && shop.onboarding_request.phone) {
+    $("onboarding-note").textContent = "Call requested for " + shop.onboarding_request.phone + ".";
+  }
+}
+
+async function postForm(url, fields) {
+  const data = new FormData();
+  Object.keys(fields).forEach((key) => data.append(key, fields[key]));
+  const res = await fetch(url, { method: "POST", body: data });
+  const body = await res.json();
+  if (!res.ok || body.ok === false) throw new Error(body.message || "Request failed");
+  return body;
+}
+
+async function changeSeat(email, remove) {
+  $("seat-note").textContent = "";
+  try {
+    const body = await postForm("/api/seats", {
+      shop_id: localStorage.getItem("measulor-shop-id") || "",
+      email: email,
+      remove: remove ? "1" : "",
+    });
+    renderShop(body.shop);
+  } catch (err) {
+    $("seat-note").textContent = err.message;
+  }
+}
+
+$("support-send").addEventListener("click", async () => {
+  $("support-note").textContent = "";
+  try {
+    const body = await postForm("/api/support", {
+      shop_id: localStorage.getItem("measulor-shop-id") || "",
+      message: $("support-text").value,
+    });
+    $("support-text").value = "";
+    $("support-note").textContent = body.message;
+  } catch (err) {
+    $("support-note").textContent = err.message;
+  }
+});
+
+$("seat-add").addEventListener("click", () => {
+  if (!$("seat-email").value.trim()) {
+    $("seat-note").textContent = "Enter an email.";
+    return;
+  }
+  changeSeat($("seat-email").value.trim(), false);
+});
+
+$("onboarding-send").addEventListener("click", async () => {
+  $("onboarding-note").textContent = "";
+  try {
+    const body = await postForm("/api/onboarding", {
+      shop_id: localStorage.getItem("measulor-shop-id") || "",
+      phone: $("onboarding-phone").value,
+    });
+    $("onboarding-note").textContent = body.message;
+  } catch (err) {
+    $("onboarding-note").textContent = err.message;
+  }
+});
 
 function showResult(customer) {
   const result = customer.result || {};
@@ -275,6 +374,7 @@ $("form").addEventListener("submit", async (event) => {
     const data = new FormData($("form"));
     data.delete("video");
     frames.forEach((frame, i) => data.append("frames", frame.blob, "frame-" + i + ".jpg"));
+    data.append("shop_id", localStorage.getItem("measulor-shop-id") || "");
     $("status").textContent = "Making a depth cloud... about 5 seconds.";
     const res = await fetch("/upload", { method: "POST", body: data });
     const body = await res.json();

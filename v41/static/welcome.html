@@ -22,14 +22,35 @@
 <script>
   const params = new URLSearchParams(location.search);
   const tier = params.get("tier") || "Pro";
-  sessionStorage.setItem("measulor-plan", tier);
-  if (params.get("next") === "result" && sessionStorage.getItem("measulor-pending")) {
-    location.replace("/?result=1");
+  const email = params.get("email") || "";
+  const interval = params.get("interval") === "year" ? "year" : "month";
+  const data = new FormData();
+  data.append("email", email);
+  data.append("tier", tier);
+  data.append("interval", interval);
+  if (sessionStorage.getItem("measulor-pending")) {
+    data.append("count_pending", "1");
+    try { data.append("customer_id", JSON.parse(sessionStorage.getItem("measulor-pending")).id || ""); }
+    catch (err) { data.append("customer_id", ""); }
   }
-  const interval = params.get("interval") === "year" ? "yearly" : "monthly";
-  document.getElementById("title").textContent = tier + " is ready";
-  document.getElementById("copy").textContent =
-    "Mock " + interval + " checkout finished for " + (params.get("email") || "your shop") + ". No card was charged.";
+  fetch("/api/subscribe", { method: "POST", body: data })
+    .then((res) => res.json())
+    .then((body) => {
+      if (!body.ok) throw new Error(body.message || "Could not start the plan");
+      localStorage.setItem("measulor-shop-id", body.shop.shop_id);
+      sessionStorage.setItem("measulor-plan", body.shop.plan);
+      if (params.get("next") === "result" && sessionStorage.getItem("measulor-pending")) {
+        location.replace("/?result=1");
+      }
+      document.getElementById("title").textContent = body.shop.plan + " is ready";
+      document.getElementById("copy").textContent = interval === "year"
+        ? "Yearly plan is on for " + email + ". No card was charged."
+        : "Monthly plan is on for " + email + ". No card was charged.";
+    })
+    .catch((err) => {
+      document.getElementById("title").textContent = "Plan was not started";
+      document.getElementById("copy").textContent = err.message;
+    });
 </script>
 </body>
 </html>
