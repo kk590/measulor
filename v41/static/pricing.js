@@ -63,8 +63,16 @@ $("sheet").addEventListener("submit", (event) => {
     interval: interval,
     email: email,
   });
+  if (new URLSearchParams(location.search).get("next") === "result") params.set("next", "result");
   window.location.href = "/welcome?" + params.toString();
 });
+
+if (new URLSearchParams(location.search).get("next") === "result") {
+  const note = document.createElement("p");
+  note.className = "sub";
+  note.textContent = "Your measurement is ready. Choose a plan to open the cutting sheet.";
+  $("tiers").before(note);
+}
 
 fetch("/api/mock-pricing")
   .then((res) => res.json())

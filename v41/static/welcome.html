@@ -22,6 +22,10 @@
 <script>
   const params = new URLSearchParams(location.search);
   const tier = params.get("tier") || "Pro";
+  sessionStorage.setItem("measulor-plan", tier);
+  if (params.get("next") === "result" && sessionStorage.getItem("measulor-pending")) {
+    location.replace("/?result=1");
+  }
   const interval = params.get("interval") === "year" ? "yearly" : "monthly";
   document.getElementById("title").textContent = tier + " is ready";
   document.getElementById("copy").textContent =

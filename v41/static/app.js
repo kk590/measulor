@@ -282,9 +282,14 @@ $("form").addEventListener("submit", async (event) => {
       const detail = typeof body.detail === "string" ? body.detail : "";
       throw new Error(body.message || detail || "Upload failed");
     }
-    showResult(body.customer);
-    $("status").textContent = "";
-    refreshList();
+    sessionStorage.setItem("measulor-pending", JSON.stringify(body.customer));
+    if (sessionStorage.getItem("measulor-plan")) {
+      showResult(body.customer);
+      $("status").textContent = "";
+      refreshList();
+    } else {
+      window.location.href = "/pricing?next=result";
+    }
   } catch (err) {
     $("error").textContent = err.message || "Something went wrong";
     $("status").textContent = "";
@@ -300,3 +305,13 @@ $("again").addEventListener("click", () => {
 });
 
 refreshList();
+
+const pendingRaw = sessionStorage.getItem("measulor-pending");
+if (new URLSearchParams(location.search).get("result") === "1" && pendingRaw && sessionStorage.getItem("measulor-plan")) {
+  try {
+    showResult(JSON.parse(pendingRaw));
+    history.replaceState(null, "", "/");
+  } catch (err) {
+    $("error").textContent = "The measurement could not be opened. Run it again.";
+  }
+}
