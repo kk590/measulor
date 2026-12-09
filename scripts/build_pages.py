@@ -1,4 +1,5 @@
 """Build the static demo (same fields as Render v41, demo sizes only) into the given directory."""
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -28,39 +29,33 @@ def build(out: Path) -> None:
 
     html = (SRC / "index.html").read_text()
     html = html.replace('<script src="/static/app.js"></script>', '<script src="static/app.js"></script>')
-    html = html.replace("href=\"/pricing\"", "href=\"#\" title=\"Demo only\"")
+    html = html.replace('href="/pricing"', 'href="#" title="Demo only"')
     html = html.replace("<body>", "<body>\n" + BANNER, 1)
-    # Hide plan / owner / support blocks that need a real backend
     for section_id in ("plan-card", "support-card", "seats-card", "onboarding-card", "owner-card"):
         html = html.replace(f'id="{section_id}"', f'id="{section_id}" hidden data-demo-hide="1"')
+    if BANNER_CSS.strip() not in html:
+        html = html.replace("</style>", BANNER_CSS + "\n  </style>", 1)
     (out / "index.html").write_text(html)
 
-    # Force demo mode in the same UI script used on Render
     app_js = (SRC / "app.js").read_text()
-    app_js = app_js.replace(
-        "function isAdminPage() {\n  return location.pathname.replace(/\\/+$/, \"\") === \"/admin\";\n}",
+    app_js, n = re.subn(
+        r"function isAdminPage\(\) \{.*?\n\}",
         "function isAdminPage() {\n  return true; // static demo always uses the example cutting sheet\n}",
-        1,
+        app_js,
+        count=1,
+        flags=re.S,
     )
-    # Point sample clips at relative static paths
+    if n != 1:
+        raise SystemExit("Could not patch isAdminPage() in v41/static/app.js")
     app_js = app_js.replace('file: "/static/samples/', 'file: "static/samples/')
     (static / "app.js").write_text(app_js)
 
-    # Optional sample videos (same as Render)
     samples_src = SRC / "samples"
     if samples_src.is_dir():
         samples_out = static / "samples"
         if samples_out.exists():
             shutil.rmtree(samples_out)
         shutil.copytree(samples_src, samples_out)
-
-    with open(static / "demo-banner.css", "w") as fh:
-        fh.write(BANNER_CSS)
-    # Inject banner CSS into the page (index has a large inline <style>)
-    html2 = (out / "index.html").read_text()
-    if "demo-banner" in html2 and BANNER_CSS.strip() not in html2:
-        html2 = html2.replace("</style>", BANNER_CSS + "\n  </style>", 1)
-        (out / "index.html").write_text(html2)
 
     (out / ".nojekyll").write_text("")
     print(f"Built demo into {out}")
