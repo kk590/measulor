@@ -384,6 +384,31 @@ SAMPLES.forEach((sample) => {
   $("samples").appendChild(button);
 });
 
+function demoCustomer() {
+  const cloth = ($("form").elements.cloth_type && $("form").elements.cloth_type.value) || "shirt";
+  const sheets = {
+    shirt: { chest: [96, 100], waist: [84, 88], hip: [98, 102], shoulder: [44, 46], sleeve: [62, 64], neck: [38, 40], pant_length: [102, 104] },
+    blouse: { chest: [86, 88], waist: [72, 74], hip: [94, 96], shoulder: [36, 37], sleeve: [22, 23], neck: [34, 35], pant_length: [98, 100] },
+    sherwani: { chest: [100, 106], waist: [90, 96], hip: [104, 108], shoulder: [46, 48], sleeve: [64, 66], neck: [40, 42], pant_length: [104, 106] },
+    suit: { chest: [98, 104], waist: [86, 92], hip: [100, 104], shoulder: [45, 47], sleeve: [63, 65], neck: [39, 41], pant_length: [104, 106] },
+    pant: { chest: [96, 96], waist: [82, 84], hip: [100, 102], shoulder: [44, 44], sleeve: [62, 62], neck: [38, 38], pant_length: [100, 102] },
+  };
+  const sheet = sheets[cloth] || sheets.shirt;
+  const raw = {};
+  const final = {};
+  Object.keys(sheet).forEach((key) => {
+    raw[key] = sheet[key][0];
+    final[key] = sheet[key][1];
+  });
+  return {
+    result: {
+      note: "Demo sheet for the client. These sizes are an example, not read from the clip.",
+      measurements: { raw: raw, final: final },
+      preview: [],
+    },
+  };
+}
+
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("error").textContent = "";
@@ -399,6 +424,13 @@ $("form").addEventListener("submit", async (event) => {
       img.src = URL.createObjectURL(frame.blob);
       $("thumbs").appendChild(img);
     });
+    if (location.pathname === "/admin") {
+      $("status").textContent = "Preparing the demo sheet...";
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      showResult(demoCustomer());
+      $("status").textContent = "";
+      return;
+    }
     const data = new FormData($("form"));
     data.delete("video");
     frames.forEach((frame, i) => data.append("frames", frame.blob, "frame-" + i + ".jpg"));
@@ -453,7 +485,7 @@ if (location.pathname === "/admin" && $("owner-card")) {
 }
 
 const pendingRaw = sessionStorage.getItem("measulor-pending");
-if (new URLSearchParams(location.search).get("result") === "1" && pendingRaw && sessionStorage.getItem("measulor-plan")) {
+if (location.pathname !== "/admin" && new URLSearchParams(location.search).get("result") === "1" && pendingRaw && sessionStorage.getItem("measulor-plan")) {
   try {
     showResult(JSON.parse(pendingRaw));
     history.replaceState(null, "", location.pathname === "/admin" ? "/admin" : "/");
