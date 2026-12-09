@@ -356,6 +356,34 @@ $("video").addEventListener("change", () => {
   $("file-title").textContent = file ? file.name : "Or upload a video instead";
 });
 
+const SAMPLES = [
+  { label: "Dress turn", file: "/static/samples/woman-turn.mp4", name: "woman-turn.mp4" },
+  { label: "Suit turn", file: "/static/samples/man-turn.mp4", name: "man-turn.mp4" },
+  { label: "Street walk", file: "/static/samples/walk.mp4", name: "walk.mp4" },
+  { label: "Studio pose", file: "/static/samples/dance.mp4", name: "dance.mp4" },
+];
+SAMPLES.forEach((sample) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = sample.label;
+  button.addEventListener("click", async () => {
+    $("error").textContent = "";
+    $("status").textContent = "Loading " + sample.label + "...";
+    try {
+      const res = await fetch(sample.file);
+      if (!res.ok) throw new Error("Sample clip missing");
+      const blob = await res.blob();
+      recordedFile = new File([blob], sample.name, { type: blob.type || "video/mp4" });
+      $("file-title").textContent = sample.label + " ready";
+      $("status").textContent = "Sample loaded. Fill the form, then get measurements.";
+    } catch (err) {
+      $("error").textContent = err.message || "Could not load the sample";
+      $("status").textContent = "";
+    }
+  });
+  $("samples").appendChild(button);
+});
+
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("error").textContent = "";
