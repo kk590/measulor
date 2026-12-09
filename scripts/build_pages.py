@@ -1,33 +1,69 @@
-"""Build the static GitHub Pages demo (frontend only, sample results) into the given directory."""
+"""Build the static demo (same fields as Render v41, demo sizes only) into the given directory."""
 import shutil
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BANNER = ('<div class="demo-banner mono">DEMO MODE &middot; frontend preview with sample results &middot; '
-          'no video is uploaded or processed</div>')
+SRC = ROOT / "v41" / "static"
+BANNER = (
+    '<div class="demo-banner">DEMO MODE · same form as the live app · '
+    "example cutting sheet only · nothing is uploaded</div>"
+)
+BANNER_CSS = """
+.demo-banner {
+  position: sticky; top: 0; z-index: 20; text-align: center;
+  font-size: .72rem; letter-spacing: .12em; padding: 8px 12px;
+  color: #04121a; background: linear-gradient(90deg, #22d3ee, #8b5cf6);
+}
+"""
 
 
 def build(out: Path) -> None:
+    if not SRC.is_dir():
+        raise SystemExit(f"Missing {SRC} — v41 static UI is required for the demo build")
+
     out.mkdir(parents=True, exist_ok=True)
-    html = (ROOT / "api/templates/index.html").read_text()
-    html = html.replace("{{ url_for('static', filename='app.css') }}", "static/app.css")
-    html = html.replace("{{ url_for('static', filename='app.js') }}", "static/app.js")
-    html = html.replace('<script src="https://cdn.paddle.com/paddle/v2/paddle.js" defer></script>',
-                        '<script src="static/demo.js" defer></script>')
-    html = html.replace("<body>", "<body>\n  " + BANNER, 1)
-    assert "{{" not in html and "{%" not in html, "unrendered template tags"
-    (out / "index.html").write_text(html)
     static = out / "static"
     static.mkdir(exist_ok=True)
-    for name in ("app.css", "app.js"):
-        shutil.copy(ROOT / "api/static" / name, static / name)
-    shutil.copy(ROOT / "pages/demo.js", static / "demo.js")
-    with open(static / "app.css", "a") as css:
-        css.write("\n.demo-banner { position: sticky; top: 0; z-index: 10; text-align: center; font-size: .72rem;"
-                  " letter-spacing: .14em; padding: 8px; color: #04121a;"
-                  " background: linear-gradient(90deg, #22d3ee, #8b5cf6); }\n")
+
+    html = (SRC / "index.html").read_text()
+    html = html.replace('<script src="/static/app.js"></script>', '<script src="static/app.js"></script>')
+    html = html.replace("href=\"/pricing\"", "href=\"#\" title=\"Demo only\"")
+    html = html.replace("<body>", "<body>\n" + BANNER, 1)
+    # Hide plan / owner / support blocks that need a real backend
+    for section_id in ("plan-card", "support-card", "seats-card", "onboarding-card", "owner-card"):
+        html = html.replace(f'id="{section_id}"', f'id="{section_id}" hidden data-demo-hide="1"')
+    (out / "index.html").write_text(html)
+
+    # Force demo mode in the same UI script used on Render
+    app_js = (SRC / "app.js").read_text()
+    app_js = app_js.replace(
+        "function isAdminPage() {\n  return location.pathname.replace(/\\/+$/, \"\") === \"/admin\";\n}",
+        "function isAdminPage() {\n  return true; // static demo always uses the example cutting sheet\n}",
+        1,
+    )
+    # Point sample clips at relative static paths
+    app_js = app_js.replace('file: "/static/samples/', 'file: "static/samples/')
+    (static / "app.js").write_text(app_js)
+
+    # Optional sample videos (same as Render)
+    samples_src = SRC / "samples"
+    if samples_src.is_dir():
+        samples_out = static / "samples"
+        if samples_out.exists():
+            shutil.rmtree(samples_out)
+        shutil.copytree(samples_src, samples_out)
+
+    with open(static / "demo-banner.css", "w") as fh:
+        fh.write(BANNER_CSS)
+    # Inject banner CSS into the page (index has a large inline <style>)
+    html2 = (out / "index.html").read_text()
+    if "demo-banner" in html2 and BANNER_CSS.strip() not in html2:
+        html2 = html2.replace("</style>", BANNER_CSS + "\n  </style>", 1)
+        (out / "index.html").write_text(html2)
+
     (out / ".nojekyll").write_text("")
+    print(f"Built demo into {out}")
 
 
 if __name__ == "__main__":
