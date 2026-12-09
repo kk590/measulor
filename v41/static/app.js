@@ -434,11 +434,29 @@ $("again").addEventListener("click", () => {
 
 refreshList();
 
+if (location.pathname === "/admin" && $("owner-card")) {
+  $("owner-card").hidden = false;
+  $("owner-go").addEventListener("click", async () => {
+    $("owner-error").textContent = "";
+    try {
+      const body = await postForm("/api/admin", {
+        email: $("owner-email").value,
+        code: $("owner-code").value,
+      });
+      localStorage.setItem("measulor-shop-id", body.shop.shop_id);
+      sessionStorage.setItem("measulor-plan", "Admin");
+      location.href = "/admin";
+    } catch (err) {
+      $("owner-error").textContent = err.message;
+    }
+  });
+}
+
 const pendingRaw = sessionStorage.getItem("measulor-pending");
 if (new URLSearchParams(location.search).get("result") === "1" && pendingRaw && sessionStorage.getItem("measulor-plan")) {
   try {
     showResult(JSON.parse(pendingRaw));
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", location.pathname === "/admin" ? "/admin" : "/");
   } catch (err) {
     $("error").textContent = "The measurement could not be opened. Run it again.";
   }

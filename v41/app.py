@@ -399,7 +399,7 @@ async def onboarding(shop_id: str = Form(...), phone: str = Form(...)):
 
 @app.get("/admin")
 def admin_page():
-    return _static_page("admin.html")
+    return _static_page("index.html")
 
 
 @app.post("/api/admin")

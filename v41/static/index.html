@@ -227,6 +227,16 @@
     <button type="button" id="onboarding-send">Request the call</button>
     <p id="onboarding-note" class="sub"></p>
   </section>
+  <section class="card" id="owner-card" hidden>
+    <h2>Owner</h2>
+    <p class="sub">Not part of the shop screen. Unlocks every feature on this phone.</p>
+    <label>Your email</label>
+    <input id="owner-email" type="email" placeholder="you@shop.com" autocomplete="email">
+    <label>Admin code</label>
+    <input id="owner-code" type="password" autocomplete="current-password">
+    <p id="owner-error" class="err"></p>
+    <button type="button" id="owner-go">Unlock</button>
+  </section>
 </main>
 <script src="/static/app.js"></script>
 </body>
