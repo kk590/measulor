@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · Measulor</title>
+  <style>
+    :root { color-scheme: dark; --bg:#070b14; --card:#121826; --line:#243044; --text:#e8eef8; --muted:#93a0b5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    main { max-width: 420px; margin: 0 auto; padding: 48px 16px; }
+    a { color: var(--text); }
+    form { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+    label { display: block; color: var(--muted); font-size: .8rem; margin-bottom: 6px; }
+    input { width: 100%; font: inherit; color: var(--text); background: #0c1220; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    button { width: 100%; margin-top: 16px; border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; color: white; background: #2563eb; }
+    .err { color: #fca5a5; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="/">Measulor</a></p>
+  <h1>Admin</h1>
+  <p>Enter the password to open the demo.</p>
+  <form method="post" action="/admin/login">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password">
+    <p class="err"><!--error--></p>
+    <button type="submit">Open</button>
+  </form>
+</main>
+</body>
+</html>

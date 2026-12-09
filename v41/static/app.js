@@ -1,6 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
 
+function isAdminPage() {
+  return location.pathname.replace(/\/+$/, "") === "/admin";
+}
+
 function subjectSharpness(canvas) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const { width, height } = canvas;
@@ -84,6 +88,12 @@ async function keyframes(file) {
 }
 
 async function refreshList() {
+  if (isAdminPage()) {
+    const list = $("list");
+    list.className = "sub";
+    list.textContent = "Demo only. The saved customer list is not used on this page.";
+    return;
+  }
   const id = localStorage.getItem("measulor-shop-id") || "";
   const res = await fetch("/measurements?shop_id=" + encodeURIComponent(id));
   const body = await res.json();
@@ -424,7 +434,7 @@ $("form").addEventListener("submit", async (event) => {
       img.src = URL.createObjectURL(frame.blob);
       $("thumbs").appendChild(img);
     });
-    if (location.pathname === "/admin") {
+    if (isAdminPage()) {
       $("status").textContent = "Preparing the demo sheet...";
       await new Promise((resolve) => setTimeout(resolve, 700));
       showResult(demoCustomer());
@@ -451,6 +461,11 @@ $("form").addEventListener("submit", async (event) => {
       window.location.href = "/pricing?next=result";
     }
   } catch (err) {
+    if (isAdminPage()) {
+      showResult(demoCustomer());
+      $("status").textContent = "";
+      return;
+    }
     $("error").textContent = err.message || "Something went wrong";
     $("status").textContent = "";
   } finally {
@@ -466,7 +481,7 @@ $("again").addEventListener("click", () => {
 
 refreshList();
 
-if (location.pathname === "/admin" && $("owner-card")) {
+if (isAdminPage() && $("owner-card")) {
   $("owner-card").hidden = false;
   $("owner-go").addEventListener("click", async () => {
     $("owner-error").textContent = "";
@@ -485,7 +500,7 @@ if (location.pathname === "/admin" && $("owner-card")) {
 }
 
 const pendingRaw = sessionStorage.getItem("measulor-pending");
-if (location.pathname !== "/admin" && new URLSearchParams(location.search).get("result") === "1" && pendingRaw && sessionStorage.getItem("measulor-plan")) {
+if (!isAdminPage() && new URLSearchParams(location.search).get("result") === "1" && pendingRaw && sessionStorage.getItem("measulor-plan")) {
   try {
     showResult(JSON.parse(pendingRaw));
     history.replaceState(null, "", location.pathname === "/admin" ? "/admin" : "/");

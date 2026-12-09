@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import uuid
@@ -11,8 +12,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from cloud import DepthEngine, height_formula, keep_person, measure_cloud, pixels_per_cm, scale_to_cm, xyz_from_depth
@@ -60,6 +61,29 @@ def _load_shops() -> dict:
 
 def _save_shops(shops: dict) -> None:
     SHOPS.write_text(json.dumps(shops))
+
+
+def _admin_password() -> str:
+    return os.environ.get("ADMIN_PASSWORD") or os.environ.get("ADMIN_CODE", "measulor-demo")
+
+
+def _password_matches(got: str, expected: str) -> bool:
+    return hmac.compare_digest(
+        hashlib.sha256(got.encode()).digest(),
+        hashlib.sha256(expected.encode()).digest(),
+    )
+
+
+def _admin_cookie_value() -> str:
+    secret = os.environ.get("SECRET_KEY", "measulor-admin")
+    return hmac.new(secret.encode(), b"measulor-admin", hashlib.sha256).hexdigest()
+
+
+def _admin_ok(request: Request) -> bool:
+    got = request.cookies.get("measulor_admin", "")
+    if not got:
+        return False
+    return hmac.compare_digest(got, _admin_cookie_value())
 
 
 def _shop_view(shop_id: str, shop: dict) -> dict:
@@ -173,6 +197,7 @@ def measurements(shop_id: str = ""):
 @app.post("/upload")
 @app.post("/upload-video")
 async def upload(
+    request: Request,
     name: str = Form(...),
     phone: str = Form(...),
     height_cm: float = Form(...),
@@ -186,7 +211,7 @@ async def upload(
         return {"ok": False, "message": "Height must be between 120 and 220 cm"}
     shops = _load_shops()
     shop = shops.get(shop_id) if shop_id else None
-    if shop_id and not shop:
+    if shop_id and not shop and not _admin_ok(request):
         return {"ok": False, "message": "Choose a plan before measuring."}
     if shop:
         plan = shop.get("plan") or "Starter"
@@ -398,8 +423,29 @@ async def onboarding(shop_id: str = Form(...), phone: str = Form(...)):
 
 
 @app.get("/admin")
-def admin_page():
+def admin_page(request: Request):
+    if not _admin_ok(request):
+        return _static_page("admin-login.html")
     return _static_page("index.html")
+
+
+@app.post("/admin/login")
+async def admin_login(request: Request, password: str = Form(...)):
+    if not _password_matches(password.strip(), _admin_password()):
+        page = (APP_DIR / "static" / "admin-login.html").read_text()
+        page = page.replace("<!--error-->", "Wrong password.")
+        return HTMLResponse(page, status_code=401)
+    response = RedirectResponse("/admin", status_code=303)
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    response.set_cookie(
+        "measulor_admin",
+        _admin_cookie_value(),
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        max_age=60 * 60 * 12,
+    )
+    return response
 
 
 @app.post("/api/admin")
