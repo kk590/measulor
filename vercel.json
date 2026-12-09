@@ -1,6 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python3 scripts/build_pages.py public",
   "outputDirectory": "public",
   "framework": null,
-  "cleanUrls": true
+  "cleanUrls": false,
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }
