@@ -1,4 +1,3 @@
-api
 tests
 Dockerfile
 docker-compose.yml
@@ -13,5 +12,14 @@ railway.json
 Procfile
 .env.example
 .github
-scripts
-pages
+api/__init__.py
+api/config.py
+api/db.py
+api/index.py
+api/jobs.py
+api/pipeline.py
+api/pricing_tiers.py
+api/routes.py
+api/modules
+v4
+v41
