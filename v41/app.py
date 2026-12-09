@@ -22,8 +22,9 @@ DATA = Path(os.environ.get("DATA_DIR", "/tmp/measulor-v41"))
 DATA.mkdir(parents=True, exist_ok=True)
 STORE = DATA / "measurements.json"
 SHOPS = DATA / "shops.json"
-SCAN_LIMIT = {"Starter": 40, "Pro": None, "Advanced": None}
-SEAT_LIMIT = {"Starter": 1, "Pro": 1, "Advanced": 3}
+SCAN_LIMIT = {"Starter": 40, "Pro": None, "Advanced": None, "Admin": None}
+SEAT_LIMIT = {"Starter": 1, "Pro": 1, "Advanced": 3, "Admin": 3}
+FULL = {"Pro", "Advanced", "Admin"}
 
 app = FastAPI(title="Measulor V4.1")
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
@@ -75,9 +76,9 @@ def _shop_view(shop_id: str, shop: dict) -> dict:
         "scans_left": None if limit is None else max(0, limit - used),
         "seats": shop.get("seats") or [],
         "seat_limit": SEAT_LIMIT.get(plan, 1),
-        "saved_list": plan in {"Pro", "Advanced"},
-        "priority_support": plan in {"Pro", "Advanced"},
-        "onboarding": plan == "Advanced",
+        "saved_list": plan in FULL,
+        "priority_support": plan in FULL,
+        "onboarding": plan in {"Advanced", "Admin"},
         "onboarding_request": shop.get("onboarding"),
     }
 
@@ -317,6 +318,8 @@ async def subscribe(
     shop_id = hashlib.sha256(email.strip().lower().encode()).hexdigest()[:16]
     shops = _load_shops()
     shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
+    if shop.get("plan") == "Admin" and tier != "Admin":
+        return {"ok": True, "shop": _shop_view(shop_id, shop)}
     shop["email"] = email.strip()[:80]
     shop["plan"] = tier
     shop["interval"] = "year" if interval == "year" else "month"
@@ -342,7 +345,7 @@ async def add_seat(shop_id: str = Form(...), email: str = Form(...), remove: str
     shop = shops.get(shop_id)
     if not shop:
         return {"ok": False, "message": "Choose a plan first."}
-    if shop.get("plan") != "Advanced":
+    if shop.get("plan") not in {"Advanced", "Admin"}:
         return {"ok": False, "message": "Three seats are on Advanced."}
     email = email.strip()[:80]
     seats = list(shop.get("seats") or [])
@@ -367,7 +370,7 @@ async def add_seat(shop_id: str = Form(...), email: str = Form(...), remove: str
 async def support(shop_id: str = Form(...), message: str = Form(...)):
     shops = _load_shops()
     shop = shops.get(shop_id)
-    if not shop or shop.get("plan") not in {"Pro", "Advanced"}:
+    if not shop or shop.get("plan") not in FULL:
         return {"ok": False, "message": "Priority support is on Pro and Advanced."}
     note = message.strip()[:500]
     if not note:
@@ -383,7 +386,7 @@ async def support(shop_id: str = Form(...), message: str = Form(...)):
 async def onboarding(shop_id: str = Form(...), phone: str = Form(...)):
     shops = _load_shops()
     shop = shops.get(shop_id)
-    if not shop or shop.get("plan") != "Advanced":
+    if not shop or shop.get("plan") not in {"Advanced", "Admin"}:
         return {"ok": False, "message": "Onboarding calls are on Advanced."}
     phone = phone.strip()[:20]
     if len(phone) < 8:
@@ -392,6 +395,38 @@ async def onboarding(shop_id: str = Form(...), phone: str = Form(...)):
     shops[shop_id] = shop
     _save_shops(shops)
     return {"ok": True, "message": "Onboarding call requested for " + phone + "."}
+
+
+@app.get("/admin")
+def admin_page():
+    return _static_page("admin.html")
+
+
+@app.post("/api/admin")
+async def become_admin(email: str = Form(...), code: str = Form(...), customer_id: str = Form("")):
+    expected = os.environ.get("ADMIN_CODE", "measulor-demo")
+    if code.strip() != expected:
+        return {"ok": False, "message": "That admin code is wrong."}
+    email = email.strip()[:80]
+    if "@" not in email:
+        return {"ok": False, "message": "Enter your email."}
+    shop_id = hashlib.sha256(email.lower().encode()).hexdigest()[:16]
+    shops = _load_shops()
+    shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
+    shop["email"] = email
+    shop["plan"] = "Admin"
+    shop["interval"] = "year"
+    others = [seat for seat in shop.get("seats") or [] if seat != email]
+    shop["seats"] = [email, *others][:3]
+    shops[shop_id] = shop
+    _save_shops(shops)
+    if customer_id:
+        rows = _load()
+        for row in rows:
+            if row.get("id") == customer_id:
+                row["shop_id"] = shop_id
+        _save(rows)
+    return {"ok": True, "shop": _shop_view(shop_id, shop)}
 
 
 @app.get("/{full_path:path}")

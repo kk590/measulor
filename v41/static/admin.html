@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · Measulor</title>
+  <style>
+    :root { color-scheme: dark; --bg:#070b14; --card:#121826; --line:#243044; --text:#e8eef8; --muted:#93a0b5; --green:#34d399; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    main { max-width: 440px; margin: 0 auto; padding: 24px 16px 48px; }
+    a { color: var(--text); }
+    label { display: block; color: var(--muted); font-size: .8rem; margin: 12px 0 6px; }
+    input { width: 100%; font: inherit; color: var(--text); background: #0c1220; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    button { width: 100%; margin-top: 16px; border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; color: white; background: #2563eb; }
+    .err { color: #fca5a5; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 16px; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="/">Measulor</a></p>
+  <h1>Admin</h1>
+  <p>This turns on every feature on this phone so you can walk a client through the full process. Clients still choose a plan on Pricing.</p>
+  <form id="form" class="card">
+    <label>Your email</label>
+    <input id="email" type="email" required placeholder="you@shop.com" autocomplete="email">
+    <label>Admin code</label>
+    <input id="code" type="password" required autocomplete="current-password">
+    <p id="error" class="err"></p>
+    <button type="submit">Unlock all features</button>
+  </form>
+</main>
+<script>
+  document.getElementById("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData();
+    data.append("email", document.getElementById("email").value);
+    data.append("code", document.getElementById("code").value);
+    const pending = sessionStorage.getItem("measulor-pending");
+    if (pending) {
+      try { data.append("customer_id", JSON.parse(pending).id || ""); }
+      catch (err) { data.append("customer_id", ""); }
+    }
+    const res = await fetch("/api/admin", { method: "POST", body: data });
+    const body = await res.json();
+    if (!body.ok) {
+      document.getElementById("error").textContent = body.message || "Could not unlock";
+      return;
+    }
+    localStorage.setItem("measulor-shop-id", body.shop.shop_id);
+    sessionStorage.setItem("measulor-plan", "Admin");
+    location.href = pending ? "/?result=1" : "/";
+  });
+</script>
+</body>
+</html>
