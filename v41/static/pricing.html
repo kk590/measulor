@@ -10,7 +10,7 @@
     body { margin: 0; font-family: Inter, system-ui, sans-serif; background: radial-gradient(900px 420px at 80% -10%, rgba(37,99,235,.28), transparent 60%), var(--bg); color: var(--text); }
     main { max-width: 980px; margin: 0 auto; padding: 18px 16px 64px; }
     .brand { display: flex; align-items: center; gap: 10px; letter-spacing: .14em; font-size: .78rem; color: var(--muted); }
-    .brand a { margin-left: auto; letter-spacing: 0; color: var(--text); text-decoration: none; }
+    .brand a { margin-left: auto; letter-spacing: .04em; text-decoration: none; color: #04120c; background: var(--green); border-radius: 999px; padding: 8px 14px; font-weight: 800; box-shadow: 0 0 16px rgba(52, 211, 153, .45); }
     .mark { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
     h1 { font-size: 2rem; line-height: 1.1; margin: 14px 0 8px; }
     .sub { color: var(--muted); max-width: 36rem; }
@@ -30,7 +30,7 @@
     ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
     li { padding-left: 1.1rem; position: relative; }
     li::before { content: "✓"; position: absolute; left: 0; color: var(--green); }
-    button.buy { margin-top: auto; width: 100%; border: 0; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; color: white; background: #2563eb; cursor: pointer; }
+    button.buy { margin-top: auto; width: 100%; border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 800; color: #04120c; background: var(--green); cursor: pointer; box-shadow: 0 0 18px rgba(52, 211, 153, .35); }
     .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.62); display: grid; place-items: center; padding: 16px; }
     .overlay[hidden] { display: none; }
     .sheet { width: min(420px, 100%); background: #0e1524; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
@@ -38,7 +38,7 @@
     .sheet input { width: 100%; font: inherit; color: var(--text); background: #0c1220; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
     .row { display: flex; gap: 8px; margin-top: 14px; }
     .row button { flex: 1; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; }
-    .ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+    .row button[type="submit"] { background: var(--green); color: #04120c; border: 0; box-shadow: 0 0 16px rgba(52, 211, 153, .35); }
   </style>
 </head>
 <body>

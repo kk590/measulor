@@ -26,7 +26,7 @@
     }
     main { max-width: 440px; margin: 0 auto; padding: 18px 16px 56px; }
     .brand { display: flex; align-items: center; gap: 10px; letter-spacing: .14em; font-size: .78rem; color: var(--muted); }
-    .brand a { margin-left: auto; letter-spacing: 0; color: var(--text); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
+    .brand a { margin-left: auto; letter-spacing: .04em; text-decoration: none; color: #04120c; background: var(--green); border-radius: 999px; padding: 8px 14px; font-weight: 800; box-shadow: 0 0 16px rgba(52, 211, 153, .45); }
     .mark { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); }
     h1 { font-size: 1.7rem; line-height: 1.15; margin: 12px 0 6px; }
     .sub { color: var(--muted); margin: 0 0 18px; line-height: 1.45; }
@@ -60,6 +60,10 @@
       font: inherit; font-weight: 700; color: white; background: #2563eb; margin-top: 14px;
     }
     button:disabled { opacity: .55; }
+    #go {
+      background: var(--green); color: #04120c; font-size: 1.05rem;
+      box-shadow: 0 0 22px rgba(52, 211, 153, .4);
+    }
     button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
     .samples { display: flex; flex-wrap: wrap; gap: 8px; }
     .samples button { width: auto; margin: 0; padding: 8px 12px; font-size: .85rem; background: transparent; color: var(--text); border: 1px solid var(--line); }
