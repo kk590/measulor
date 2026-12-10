@@ -88,14 +88,17 @@ async function keyframes(file) {
 }
 
 async function showScanCount() {
-  if (isAdminPage() || !$("scan-count")) return;
+  const pill = $("scan-count");
+  if (isAdminPage() || !pill) return;
   try {
     const res = await fetch("/scans");
     const body = await res.json();
     const n = Number(body.scans) || 0;
-    $("scan-count").textContent = n + (n === 1 ? " scan so far" : " scans so far");
+    $("scan-num").textContent = String(n);
+    $("scan-label").textContent = n === 1 ? "scan" : "scans";
+    pill.hidden = false;
   } catch (err) {
-    $("scan-count").textContent = "";
+    pill.hidden = true;
   }
 }
 

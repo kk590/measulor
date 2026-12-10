@@ -102,6 +102,17 @@
     .person strong { display: block; }
     .person span { color: var(--muted); font-size: .85rem; }
     .tag { display: inline-block; margin-left: 6px; font-size: .72rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); }
+    .scan-pill {
+      display: inline-flex; align-items: baseline; gap: 8px;
+      margin: 4px 0 16px; padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, .14);
+      border: 1px solid rgba(52, 211, 153, .7);
+      box-shadow: 0 0 18px rgba(52, 211, 153, .22);
+    }
+    .scan-pill[hidden] { display: none; }
+    .scan-pill strong { font-size: 1.55rem; line-height: 1; color: var(--green); }
+    .scan-pill span { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: #a7f3d0; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 </head>
@@ -110,7 +121,7 @@
   <div class="brand"><span class="mark"></span> MEASULOR <a href="/pricing">Pricing</a></div>
   <h1>Measure a customer in one turn.</h1>
   <p class="sub">Record about 10 seconds. The phone keeps the sharp frames. You get chest, waist, hip and lengths.</p>
-  <p class="sub" id="scan-count"></p>
+  <p class="scan-pill" id="scan-count" hidden><strong id="scan-num">0</strong><span id="scan-label">scans</span></p>
 
   <form id="form" class="card">
     <h2>Customer</h2>
