@@ -465,7 +465,14 @@ $("form").addEventListener("submit", async (event) => {
     const body = await res.json();
     if (!res.ok || body.ok === false) {
       const detail = typeof body.detail === "string" ? body.detail : "";
-      throw new Error(body.message || detail || "Upload failed");
+      const message = body.message || detail || "Upload failed";
+      if (body.redirect === "/pricing" || message === "Choose a plan before measuring.") {
+        localStorage.removeItem("measulor-shop-id");
+        sessionStorage.removeItem("measulor-plan");
+        window.location.href = "/pricing";
+        return;
+      }
+      throw new Error(message);
     }
     sessionStorage.setItem("measulor-pending", JSON.stringify(body.customer));
     if (sessionStorage.getItem("measulor-plan")) {

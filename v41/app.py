@@ -239,7 +239,7 @@ async def upload(
     shops = _load_shops()
     shop = shops.get(shop_id) if shop_id else None
     if shop_id and not shop and not _admin_ok(request):
-        return {"ok": False, "message": "Choose a plan before measuring."}
+        return {"ok": False, "message": "Choose a plan before measuring.", "redirect": "/pricing"}
     if shop:
         plan = shop.get("plan") or "Starter"
         limit = SCAN_LIMIT.get(plan, 40)
