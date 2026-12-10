@@ -23,6 +23,7 @@ DATA = Path(os.environ.get("DATA_DIR", "/tmp/measulor-v41"))
 DATA.mkdir(parents=True, exist_ok=True)
 STORE = DATA / "measurements.json"
 SHOPS = DATA / "shops.json"
+STATS = DATA / "stats.json"
 SCAN_LIMIT = {"Starter": 40, "Pro": None, "Advanced": None, "Admin": None}
 SEAT_LIMIT = {"Starter": 1, "Pro": 1, "Advanced": 3, "Admin": 3}
 FULL = {"Pro", "Advanced", "Admin"}
@@ -61,6 +62,27 @@ def _load_shops() -> dict:
 
 def _save_shops(shops: dict) -> None:
     SHOPS.write_text(json.dumps(shops))
+
+
+def _scan_count() -> int:
+    if STATS.is_file():
+        try:
+            return int(json.loads(STATS.read_text()).get("scans", 0))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return len(_load())
+    return len(_load())
+
+
+def _record_scan(saved_count: int) -> int:
+    if STATS.is_file():
+        try:
+            count = int(json.loads(STATS.read_text()).get("scans", 0)) + 1
+        except (json.JSONDecodeError, TypeError, ValueError):
+            count = saved_count
+    else:
+        count = saved_count
+    STATS.write_text(json.dumps({"scans": count}))
+    return count
 
 
 def _admin_password() -> str:
@@ -174,7 +196,12 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "engine": ENGINE.mode}
+    return {"status": "ok", "engine": ENGINE.mode, "scans": _scan_count()}
+
+
+@app.get("/scans")
+def scans():
+    return {"scans": _scan_count()}
 
 
 @app.get("/measurements")
@@ -263,8 +290,10 @@ async def upload(
     }
     rows = _load()
     rows.insert(0, row)
-    _save(rows[:200])
-    return {"ok": True, "customer": row}
+    kept = rows[:200]
+    _save(kept)
+    _record_scan(len(rows))
+    return {"ok": True, "customer": row, "scans": _scan_count()}
 
 
 MOCK_PRICES = {

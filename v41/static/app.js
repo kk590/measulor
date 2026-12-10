@@ -87,6 +87,18 @@ async function keyframes(file) {
   return kept.slice(0, 15);
 }
 
+async function showScanCount() {
+  if (isAdminPage() || !$("scan-count")) return;
+  try {
+    const res = await fetch("/scans");
+    const body = await res.json();
+    const n = Number(body.scans) || 0;
+    $("scan-count").textContent = n + (n === 1 ? " scan so far" : " scans so far");
+  } catch (err) {
+    $("scan-count").textContent = "";
+  }
+}
+
 async function refreshList() {
   if (isAdminPage()) {
     const list = $("list");
@@ -457,6 +469,7 @@ $("form").addEventListener("submit", async (event) => {
       showResult(body.customer);
       $("status").textContent = "";
       refreshList();
+      showScanCount();
     } else {
       window.location.href = "/pricing?next=result";
     }
@@ -480,6 +493,7 @@ $("again").addEventListener("click", () => {
 });
 
 refreshList();
+showScanCount();
 
 if (isAdminPage() && $("owner-card")) {
   $("owner-card").hidden = false;
