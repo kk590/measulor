@@ -305,8 +305,8 @@ async function openCamera() {
   const stage = $("stage");
   live.srcObject = cameraStream;
   stage.hidden = false;
-  $("align-text").textContent = "Align head to feet inside the box";
-  $("turn-text").textContent = "Stand about 2 metres away";
+  $("align-text").textContent = "A4 sheet on the chest for 2 seconds";
+  $("turn-text").textContent = "Or an ArUco marker on the wall";
   await live.play();
 }
 
@@ -323,7 +323,7 @@ $("open-cam").addEventListener("click", async () => {
   $("error").textContent = "";
   try {
     await openCamera();
-    $("rec-label").textContent = "Fit the whole body in the box, then record.";
+    $("rec-label").textContent = "Follow the words on the camera, then take the video.";
   } catch (err) {
     $("error").textContent = err.message || "Camera permission was blocked";
   }
@@ -342,22 +342,22 @@ $("record").addEventListener("click", async () => {
     recorder.start();
     $("stage").classList.add("turning");
     const cues = [
-      "Face the camera. Stay inside the box.",
-      "Start turning slowly to your left.",
-      "Keep turning. Show the side.",
-      "Keep turning.",
-      "Show the back. Stay inside the box.",
-      "Keep turning.",
-      "Show the other side.",
-      "Keep turning slowly.",
-      "Almost back to the front.",
-      "Face the camera again.",
+      ["A4 sheet on the chest", "Hold it there for 2 seconds"],
+      ["A4 sheet on the chest", "Hold it there for 2 seconds"],
+      ["Stand about 2 metres away", "Full body, head to feet"],
+      ["Stand about 2 metres away", "Turn slowly to your left"],
+      ["Full body inside the box", "Show the side"],
+      ["Full body inside the box", "Keep turning"],
+      ["Full body inside the box", "Show the back"],
+      ["Full body inside the box", "Keep turning"],
+      ["Full body inside the box", "Show the other side"],
+      ["Full body inside the box", "Face the camera again"],
     ];
     for (let second = 10; second > 0; second -= 1) {
       const cue = cues[10 - second];
-      $("align-text").textContent = "Stay inside the box";
-      $("turn-text").textContent = second + "s · " + cue;
-      $("rec-label").textContent = cue;
+      $("align-text").textContent = cue[0];
+      $("turn-text").textContent = second + "s · " + cue[1];
+      $("rec-label").textContent = cue[0] + ". " + cue[1];
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
     recorder.stop();
@@ -379,34 +379,6 @@ $("video").addEventListener("change", () => {
   const file = $("video").files && $("video").files[0];
   recordedFile = file || recordedFile;
   $("file-title").textContent = file ? file.name : "Or upload a video instead";
-});
-
-const SAMPLES = [
-  { label: "Dress turn", file: "/static/samples/woman-turn.mp4", name: "woman-turn.mp4" },
-  { label: "Suit turn", file: "/static/samples/man-turn.mp4", name: "man-turn.mp4" },
-  { label: "Street walk", file: "/static/samples/walk.mp4", name: "walk.mp4" },
-  { label: "Studio pose", file: "/static/samples/dance.mp4", name: "dance.mp4" },
-];
-SAMPLES.forEach((sample) => {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = sample.label;
-  button.addEventListener("click", async () => {
-    $("error").textContent = "";
-    $("status").textContent = "Loading " + sample.label + "...";
-    try {
-      const res = await fetch(sample.file);
-      if (!res.ok) throw new Error("Sample clip missing");
-      const blob = await res.blob();
-      recordedFile = new File([blob], sample.name, { type: blob.type || "video/mp4" });
-      $("file-title").textContent = sample.label + " ready";
-      $("status").textContent = "Sample loaded. Fill the form, then get measurements.";
-    } catch (err) {
-      $("error").textContent = err.message || "Could not load the sample";
-      $("status").textContent = "";
-    }
-  });
-  $("samples").appendChild(button);
 });
 
 function demoCustomer() {
