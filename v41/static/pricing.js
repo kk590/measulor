@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 let interval = "month";
 let tiers = [];
 let picked = null;
+let currentPay = null;
+let pollTimer = null;
 
 function priceLine(amount, unit, alt) {
   const price = document.createElement("p");
@@ -17,7 +19,7 @@ function subscribeButton(tier, which) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = which === "year" ? "buy alt" : "buy";
-  button.textContent = which === "year" ? "Subscribe yearly" : "Subscribe monthly";
+  button.textContent = which === "year" ? "Pay yearly (UPI)" : "Pay monthly (UPI)";
   button.addEventListener("click", () => openCheckout(tier, which));
   return button;
 }
@@ -57,27 +59,118 @@ function openCheckout(tier, which) {
   picked = tier;
   interval = which;
   $("checkout-title").textContent = tier.name;
-  $("checkout-price").textContent = tier.prices[which] + (which === "year" ? " / year" : " / month");
+  $("checkout-price").textContent = tier.prices[which] + (which === "year" ? " / year · UPI" : " / month · UPI");
+  $("form-error").textContent = "";
   $("checkout").hidden = false;
 }
+
 $("close").addEventListener("click", () => { $("checkout").hidden = true; });
-$("sheet").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const email = $("email").value;
-  const params = new URLSearchParams({
-    mock: "1",
-    tier: picked.name,
-    interval: interval,
-    email: email,
-  });
-  if (new URLSearchParams(location.search).get("next") === "result") params.set("next", "result");
-  window.location.href = "/welcome?" + params.toString();
+$("pay-close").addEventListener("click", () => {
+  $("pay").hidden = true;
+  if (pollTimer) clearInterval(pollTimer);
 });
+
+$("sheet").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("form-error").textContent = "";
+  const email = $("email").value.trim();
+  const name = $("name").value.trim();
+  const phone = $("phone").value.trim();
+  if (!email || !picked) return;
+  try {
+    const data = new FormData();
+    data.append("email", email);
+    data.append("name", name);
+    data.append("phone", phone);
+    data.append("tier", picked.name);
+    data.append("interval", interval);
+    const res = await fetch("/api/payments/create", { method: "POST", body: data });
+    const body = await res.json();
+    if (!res.ok || body.ok === false) throw new Error(body.message || "Could not start payment");
+    currentPay = body.payment;
+    $("checkout").hidden = true;
+    showPay(body);
+    startPoll(body.payment.txn_id);
+  } catch (err) {
+    $("form-error").textContent = err.message || "Something went wrong";
+  }
+});
+
+function showPay(body) {
+  const pay = body.payment;
+  $("pay-title").textContent = "Pay ₹" + pay.amount + " via UPI";
+  $("pay-meta").textContent = pay.tier + " · " + pay.interval + " · " + pay.email;
+  $("upi-string").textContent = body.qr_data || pay.upi_url;
+  $("upi-note").textContent = "Note on payment: " + pay.upi_note;
+  $("wait-ref").textContent = "TxnId " + pay.txn_id;
+  $("upi-open").href = pay.upi_url;
+  $("qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + encodeURIComponent(pay.upi_url);
+  $("pay-error").textContent = "";
+  $("pay").hidden = false;
+}
+
+async function checkStatus(txnId) {
+  const res = await fetch("/api/payments/status?txn_id=" + encodeURIComponent(txnId));
+  const body = await res.json();
+  if (!res.ok || body.ok === false) throw new Error(body.message || "Status check failed");
+  return body.payment;
+}
+
+async function activateAndGo(pay) {
+  const data = new FormData();
+  data.append("email", pay.email);
+  data.append("tier", pay.tier);
+  data.append("interval", pay.interval);
+  data.append("txn_id", pay.txn_id);
+  data.append("phone", pay.phone || "");
+  data.append("name", pay.name || "");
+  if (new URLSearchParams(location.search).get("next") === "result") data.append("count_pending", "1");
+  const res = await fetch("/api/subscribe", { method: "POST", body: data });
+  const body = await res.json();
+  if (!res.ok || body.ok === false) throw new Error(body.message || "Could not activate plan");
+  if (body.shop && body.shop.shop_id) localStorage.setItem("measulor-shop-id", body.shop.shop_id);
+  sessionStorage.setItem("measulor-plan", pay.tier);
+  const next = new URLSearchParams(location.search).get("next");
+  window.location.href = next === "result" ? "/?result=1" : "/welcome?tier=" + encodeURIComponent(pay.tier);
+}
+
+$("pay-check").addEventListener("click", async () => {
+  if (!currentPay) return;
+  $("pay-error").textContent = "";
+  try {
+    const pay = await checkStatus(currentPay.txn_id);
+    currentPay = pay;
+    if (String(pay.status).toUpperCase() === "PAID") {
+      if (pollTimer) clearInterval(pollTimer);
+      $("waiting").textContent = "Payment confirmed. Activating your plan…";
+      await activateAndGo(pay);
+    } else {
+      $("pay-error").textContent = "Still pending. Pay with the QR or UPI app, then wait for admin confirmation.";
+    }
+  } catch (err) {
+    $("pay-error").textContent = err.message;
+  }
+});
+
+function startPoll(txnId) {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try {
+      const pay = await checkStatus(txnId);
+      currentPay = pay;
+      if (String(pay.status).toUpperCase() === "PAID") {
+        clearInterval(pollTimer);
+        $("waiting").textContent = "Payment confirmed. Activating your plan…";
+        await activateAndGo(pay);
+      }
+    } catch (_) {}
+  }, 4000);
+}
 
 if (new URLSearchParams(location.search).get("next") === "result") {
   const note = document.createElement("p");
   note.className = "sub";
-  note.textContent = "Your measurement is ready. Choose a plan to open the cutting sheet.";
+  note.textContent = "Your measurement is ready. Choose a plan and pay with UPI to open the cutting sheet.";
   $("tiers").before(note);
 }
 
@@ -85,7 +178,7 @@ fetch("/api/mock-pricing")
   .then((res) => res.json())
   .then((body) => {
     tiers = body.tiers || [];
-    if (body.country) $("where").textContent = "Mock prices · " + body.country;
+    if (body.country) $("where").textContent = "UPI · " + body.country;
     render();
   })
   .catch(() => {
