@@ -15,9 +15,6 @@
     h1 { font-size: 2rem; line-height: 1.1; margin: 14px 0 8px; }
     .sub { color: var(--muted); max-width: 36rem; }
     .pill { display: inline-block; margin-top: 8px; font-size: .75rem; letter-spacing: .04em; color: #fbbf24; border: 1px solid #78580f; border-radius: 999px; padding: 4px 10px; }
-    .toggle { display: inline-flex; gap: 4px; margin: 18px 0; padding: 4px; border: 1px solid var(--line); border-radius: 999px; }
-    .toggle button { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
-    .toggle button.on { background: #2563eb; color: white; }
     .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
@@ -25,43 +22,78 @@
     .name { letter-spacing: .12em; font-size: .75rem; color: var(--blue); }
     .price { font-size: 1.8rem; font-weight: 800; margin: 0; }
     .price.alt { font-size: 1.15rem; font-weight: 700; color: var(--text); }
-    .price.alt span, .price span { font-size: .85rem; font-weight: 500; color: var(--muted); }
-    button.buy.alt { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 8px; }
+    .price span, .price.alt span { font-size: .85rem; font-weight: 500; color: var(--muted); }
     ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
     li { padding-left: 1.1rem; position: relative; }
-    li::before { content: "✓"; position: absolute; left: 0; color: var(--green); }
+    li::before { content: "\2713"; position: absolute; left: 0; color: var(--green); }
     button.buy { margin-top: auto; width: 100%; border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 800; color: #04120c; background: var(--green); cursor: pointer; box-shadow: 0 0 18px rgba(52, 211, 153, .35); }
-    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.62); display: grid; place-items: center; padding: 16px; }
+    button.buy.alt { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 8px; box-shadow: none; }
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: grid; place-items: center; padding: 16px; z-index: 40; }
     .overlay[hidden] { display: none; }
-    .sheet { width: min(420px, 100%); background: #0e1524; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+    .sheet { width: min(440px, 100%); background: #0e1524; border: 1px solid var(--line); border-radius: 16px; padding: 18px; max-height: 92vh; overflow: auto; }
     .sheet label { display: block; color: var(--muted); font-size: .8rem; margin: 12px 0 6px; }
     .sheet input { width: 100%; font: inherit; color: var(--text); background: #0c1220; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
     .row { display: flex; gap: 8px; margin-top: 14px; }
-    .row button { flex: 1; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; }
-    .row button[type="submit"] { background: var(--green); color: #04120c; border: 0; box-shadow: 0 0 16px rgba(52, 211, 153, .35); }
+    .row button { flex: 1; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--text); }
+    .row button[type="submit"], .row button.primary { background: var(--green); color: #04120c; border: 0; }
+    .err { color: #fca5a5; font-size: .85rem; min-height: 1.2em; }
+    .pay-box { text-align: center; margin-top: 12px; }
+    .pay-box img { background: #fff; padding: 10px; border-radius: 12px; width: 180px; height: 180px; }
+    .note { word-break: break-all; font-size: .78rem; color: var(--muted); margin-top: 8px; }
+    .waiting { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); color: var(--muted); font-size: .85rem; }
   </style>
 </head>
 <body>
 <main>
   <div class="brand"><span class="mark"></span> MEASULOR <a href="/">Measure</a></div>
   <h1>Plans for tailor shops</h1>
-  <p class="sub">Mock Paddle checkout. Each plan shows the monthly price and the yearly price. Nothing is charged.</p>
-  <div class="pill" id="where">Mock prices · India</div>
+  <p class="sub">Pay each period with UPI. Status stays pending until the payment is confirmed. Monthly and yearly both renew the same way.</p>
+  <div class="pill" id="where">UPI \u00b7 India</div>
   <div class="grid" id="tiers"></div>
 </main>
+
 <div class="overlay" id="checkout" hidden>
   <form class="sheet" id="sheet">
-    <div class="pill">Mock Paddle checkout</div>
+    <div class="pill">UPI checkout</div>
     <h2 id="checkout-title">Subscribe</h2>
     <p class="sub" id="checkout-price"></p>
-    <label>Email</label>
+    <label>Shop email</label>
     <input id="email" type="email" required placeholder="shop@example.com" autocomplete="email">
+    <label>Name</label>
+    <input id="name" type="text" maxlength="40" placeholder="Your name" autocomplete="name">
+    <label>Phone</label>
+    <input id="phone" type="tel" maxlength="15" placeholder="10-digit mobile" inputmode="tel" autocomplete="tel">
+    <p class="err" id="form-error"></p>
     <div class="row">
-      <button type="button" class="ghost" id="close">Cancel</button>
-      <button type="submit">Continue</button>
+      <button type="button" id="close">Cancel</button>
+      <button type="submit" class="primary">Continue to UPI</button>
     </div>
   </form>
 </div>
+
+<div class="overlay" id="pay" hidden>
+  <div class="sheet">
+    <div class="pill">UPI payment</div>
+    <h2 id="pay-title">Pay with UPI</h2>
+    <p class="sub" id="pay-meta"></p>
+    <div class="pay-box">
+      <img id="qr" alt="UPI QR">
+      <p class="note" id="upi-string"></p>
+      <a class="buy" id="upi-open" href="#" style="display:inline-block;text-decoration:none;margin-top:10px;width:auto;padding:12px 18px;">Pay via UPI App</a>
+      <p class="note" id="upi-note"></p>
+    </div>
+    <div class="waiting" id="waiting">
+      Payment pending. After you pay, wait here \u2014 confirmation is manual (same as advisory bookings).
+      <br><span id="wait-ref"></span>
+    </div>
+    <p class="err" id="pay-error"></p>
+    <div class="row">
+      <button type="button" id="pay-close">Close</button>
+      <button type="button" class="primary" id="pay-check">I have paid \u2014 check status</button>
+    </div>
+  </div>
+</div>
+
 <script src="/static/pricing.js"></script>
 </body>
 </html>
