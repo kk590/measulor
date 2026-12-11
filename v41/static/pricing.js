@@ -19,7 +19,7 @@ function subscribeButton(tier, which) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = which === "year" ? "buy alt" : "buy";
-  button.textContent = which === "year" ? "Pay yearly (UPI)" : "Pay monthly (UPI)";
+  button.textContent = which === "year" ? "Pay yearly" : "Pay monthly";
   button.addEventListener("click", () => openCheckout(tier, which));
   return button;
 }
@@ -59,7 +59,7 @@ function openCheckout(tier, which) {
   picked = tier;
   interval = which;
   $("checkout-title").textContent = tier.name;
-  $("checkout-price").textContent = tier.prices[which] + (which === "year" ? " / year · UPI" : " / month · UPI");
+  $("checkout-price").textContent = tier.prices[which] + (which === "year" ? " / year" : " / month");
   $("form-error").textContent = "";
   $("checkout").hidden = false;
 }
@@ -84,6 +84,8 @@ $("sheet").addEventListener("submit", async (event) => {
     data.append("phone", phone);
     data.append("tier", picked.name);
     data.append("interval", interval);
+    const methodEl = document.querySelector('input[name="method"]:checked');
+    data.append("method", methodEl ? methodEl.value : "upi");
     const res = await fetch("/api/payments/create", { method: "POST", body: data });
     const body = await res.json();
     if (!res.ok || body.ok === false) throw new Error(body.message || "Could not start payment");
@@ -98,14 +100,26 @@ $("sheet").addEventListener("submit", async (event) => {
 
 function showPay(body) {
   const pay = body.payment;
-  $("pay-title").textContent = "Pay ₹" + pay.amount + " via UPI";
-  $("pay-meta").textContent = pay.tier + " · " + pay.interval + " · " + pay.email;
-  $("upi-string").textContent = body.qr_data || pay.upi_url;
-  $("upi-note").textContent = "Note on payment: " + pay.upi_note;
+  const method = (pay.method || body.method || "upi").toLowerCase();
+  $("pay-meta").textContent = pay.tier + " · " + pay.interval + " · " + pay.email + " · " + method.toUpperCase();
   $("wait-ref").textContent = "TxnId " + pay.txn_id;
-  $("upi-open").href = pay.upi_url;
-  $("qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + encodeURIComponent(pay.upi_url);
   $("pay-error").textContent = "";
+  if (method === "cash") {
+    $("pay-title").textContent = "Pay ₹" + pay.amount + " in cash";
+    $("upi-box").hidden = true;
+    $("cash-box").hidden = false;
+    $("cash-note").textContent = "Reference: " + pay.upi_note + " · show this TxnId when you hand over cash.";
+    $("waiting").innerHTML = "Cash pending. After the shop receives cash, they mark it paid in admin.<br><span id=\"wait-ref\">TxnId " + pay.txn_id + "</span>";
+  } else {
+    $("pay-title").textContent = "Pay ₹" + pay.amount + " via UPI";
+    $("upi-box").hidden = false;
+    $("cash-box").hidden = true;
+    $("upi-string").textContent = body.qr_data || pay.upi_url;
+    $("upi-note").textContent = "Note on payment: " + pay.upi_note;
+    $("upi-open").href = pay.upi_url || "#";
+    $("qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + encodeURIComponent(pay.upi_url || body.qr_data || "");
+    $("waiting").innerHTML = "Payment pending. After you pay, wait here — confirmation is manual.<br><span id=\"wait-ref\">TxnId " + pay.txn_id + "</span>";
+  }
   $("pay").hidden = false;
 }
 
@@ -145,7 +159,7 @@ $("pay-check").addEventListener("click", async () => {
       $("waiting").textContent = "Payment confirmed. Activating your plan…";
       await activateAndGo(pay);
     } else {
-      $("pay-error").textContent = "Still pending. Pay with the QR or UPI app, then wait for admin confirmation.";
+      $("pay-error").textContent = "Still pending. Pay with UPI or hand over cash, then wait for admin confirmation.";
     }
   } catch (err) {
     $("pay-error").textContent = err.message;
@@ -170,7 +184,7 @@ function startPoll(txnId) {
 if (new URLSearchParams(location.search).get("next") === "result") {
   const note = document.createElement("p");
   note.className = "sub";
-  note.textContent = "Your measurement is ready. Choose a plan and pay with UPI to open the cutting sheet.";
+  note.textContent = "Your measurement is ready. Choose a plan and pay with UPI or cash to open the cutting sheet.";
   $("tiers").before(note);
 }
 
@@ -178,7 +192,7 @@ fetch("/api/mock-pricing")
   .then((res) => res.json())
   .then((body) => {
     tiers = body.tiers || [];
-    if (body.country) $("where").textContent = "UPI · " + body.country;
+    if (body.country) $("where").textContent = "UPI + cash · " + body.country;
     render();
   })
   .catch(() => {
