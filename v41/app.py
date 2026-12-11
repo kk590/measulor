@@ -8,6 +8,7 @@ import json
 import os
 import re
 import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -322,6 +323,31 @@ def _save_payments(rows: list) -> None:
     PAYMENTS.write_text(json.dumps(rows[:500]))
 
 
+def _webhook_secret() -> str:
+    return (os.environ.get("PAYMENT_WEBHOOK_SECRET") or os.environ.get("SAAS_ADMIN_SECRET") or "").strip()
+
+
+def _push_payment_to_saas_admin(row: dict) -> None:
+    """Send payment JSON to saas-admin. No ADMIN_PASSWORD involved."""
+    base = (os.environ.get("SAAS_ADMIN_URL") or "").strip().rstrip("/")
+    if not base:
+        return
+    payload = dict(row)
+    payload["product"] = payload.get("product") or "measulor"
+    body = json.dumps({"payment": payload, "secret": _webhook_secret()}).encode()
+    req = urllib.request.Request(
+        base + "/api/ingest",
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": "measulor-payments"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            resp.read()
+    except Exception:
+        pass
+
+
 def _plan_amount(tier: str, interval: str) -> int:
     book = PLAN_AMOUNTS["year" if interval == "year" else "month"]
     return int(book.get(tier) or 0)
@@ -513,6 +539,7 @@ async def create_payment(
     payments = _load_payments()
     payments.insert(0, row)
     _save_payments(payments)
+    _push_payment_to_saas_admin(row)
     return {
         "ok": True,
         "payment": row,
@@ -555,13 +582,20 @@ def list_payments(product: str = "", status: str = "", q: str = "", key: str = "
 
 @app.patch("/api/payments")
 async def update_payment(request: Request):
+    """Mark payment status. Auth: PAYMENT_WEBHOOK_SECRET (from saas-admin) or legacy ADMIN_PASSWORD."""
     try:
         body = await request.json()
     except Exception:
         body = {}
+    secret = str(body.get("secret") or body.get("webhook_secret") or "")
     key = str(body.get("key") or "")
-    expected = _admin_password()
-    if not key or not _password_matches(key, expected):
+    expected_secret = _webhook_secret()
+    authorized = False
+    if expected_secret and secret and hmac.compare_digest(secret, expected_secret):
+        authorized = True
+    elif key and _password_matches(key, _admin_password()):
+        authorized = True
+    if not authorized:
         return {"ok": False, "message": "Unauthorized"}
     txn_id = str(body.get("txn_id") or body.get("txnId") or "")
     status = str(body.get("status") or "").upper()
@@ -595,6 +629,7 @@ async def update_payment(request: Request):
                 shops[shop_id] = shop
                 _save_shops(shops)
     _save_payments(payments)
+    _push_payment_to_saas_admin(pay)
     return {"ok": True, "payment": pay}
 
 
