@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import urllib.parse
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +25,7 @@ DATA = Path(os.environ.get("DATA_DIR", "/tmp/measulor-v41"))
 DATA.mkdir(parents=True, exist_ok=True)
 STORE = DATA / "measurements.json"
 SHOPS = DATA / "shops.json"
+PAYMENTS = DATA / "payments.json"
 STATS = DATA / "stats.json"
 SCAN_LIMIT = {"Starter": 40, "Pro": None, "Advanced": None, "Admin": None}
 SEAT_LIMIT = {"Starter": 1, "Pro": 1, "Advanced": 3, "Admin": 3}
@@ -126,6 +129,7 @@ def _shop_view(shop_id: str, shop: dict) -> dict:
         "priority_support": plan in FULL,
         "onboarding": plan in {"Advanced", "Admin"},
         "onboarding_request": shop.get("onboarding"),
+        "paid_until": shop.get("paid_until"),
     }
 
 
@@ -296,6 +300,46 @@ async def upload(
     return {"ok": True, "customer": row, "scans": _scan_count()}
 
 
+PLAN_AMOUNTS = {
+    "month": {"Starter": 199, "Pro": 499, "Advanced": 999},
+    "year": {"Starter": 1990, "Pro": 4990, "Advanced": 9990},
+}
+UPI_VPA = os.environ.get("UPI_VPA", "kkrakshan2006@okaxis")
+UPI_NAME = os.environ.get("UPI_NAME", "Rakshan Kamalakannan")
+
+
+def _load_payments() -> list:
+    if not PAYMENTS.exists():
+        return []
+    try:
+        data = json.loads(PAYMENTS.read_text())
+    except json.JSONDecodeError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _save_payments(rows: list) -> None:
+    PAYMENTS.write_text(json.dumps(rows[:500]))
+
+
+def _plan_amount(tier: str, interval: str) -> int:
+    book = PLAN_AMOUNTS["year" if interval == "year" else "month"]
+    return int(book.get(tier) or 0)
+
+
+def _period_end(interval: str) -> str:
+    now = datetime.now(timezone.utc)
+    if interval == "year":
+        end = now.replace(year=now.year + 1)
+    else:
+        month = now.month + 1
+        year = now.year + (1 if month > 12 else 0)
+        month = 1 if month > 12 else month
+        day = min(now.day, 28)
+        end = now.replace(year=year, month=month, day=day)
+    return end.isoformat()
+
+
 MOCK_PRICES = {
     "INR": {
         "label": "India",
@@ -366,31 +410,183 @@ async def subscribe(
     interval: str = Form("month"),
     count_pending: str = Form(""),
     customer_id: str = Form(""),
+    txn_id: str = Form(""),
+    phone: str = Form(""),
+    name: str = Form(""),
 ):
     if tier not in SCAN_LIMIT:
         return {"ok": False, "message": "Unknown plan"}
-    shop_id = hashlib.sha256(email.strip().lower().encode()).hexdigest()[:16]
+    interval = "year" if interval == "year" else "month"
+    email = email.strip()[:80]
+    shop_id = hashlib.sha256(email.lower().encode()).hexdigest()[:16]
     shops = _load_shops()
     shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
     if shop.get("plan") == "Admin" and tier != "Admin":
         return {"ok": True, "shop": _shop_view(shop_id, shop)}
-    shop["email"] = email.strip()[:80]
-    shop["plan"] = tier
-    shop["interval"] = "year" if interval == "year" else "month"
-    seats = [seat for seat in shop.get("seats") or [] if seat != shop["email"]]
-    shop["seats"] = [shop["email"], *seats][: SEAT_LIMIT[tier]]
-    if count_pending == "1" and not shop.get("pending_counted"):
-        shop.setdefault("usage", {})[_month()] = int(shop.get("usage", {}).get(_month(), 0)) + 1
-        shop["pending_counted"] = True
-    shops[shop_id] = shop
-    _save_shops(shops)
-    if customer_id:
-        rows = _load()
-        for row in rows:
-            if row.get("id") == customer_id:
-                row["shop_id"] = shop_id
-        _save(rows)
-    return {"ok": True, "shop": _shop_view(shop_id, shop)}
+
+    if txn_id.strip():
+        payments = _load_payments()
+        pay = next((p for p in payments if str(p.get("txn_id")) == txn_id.strip()), None)
+        if not pay:
+            return {"ok": False, "message": "Payment not found. Start checkout again."}
+        if str(pay.get("status", "")).upper() != "PAID":
+            return {"ok": False, "message": "Payment still pending. Pay via UPI, then wait for confirmation."}
+        if str(pay.get("email", "")).lower() != email.lower():
+            return {"ok": False, "message": "Payment email does not match."}
+        if pay.get("tier") != tier or pay.get("interval") != interval:
+            return {"ok": False, "message": "Payment does not match this plan."}
+        shop["email"] = email
+        shop["plan"] = tier
+        shop["interval"] = interval
+        shop["phone"] = (phone or pay.get("phone") or "")[:20]
+        shop["paid_until"] = pay.get("paid_until") or _period_end(interval)
+        shop["last_txn_id"] = txn_id.strip()
+        seats = [seat for seat in shop.get("seats") or [] if seat != shop["email"]]
+        shop["seats"] = [shop["email"], *seats][: SEAT_LIMIT[tier]]
+        if count_pending == "1" and not shop.get("pending_counted"):
+            shop.setdefault("usage", {})[_month()] = int(shop.get("usage", {}).get(_month(), 0)) + 1
+            shop["pending_counted"] = True
+        shops[shop_id] = shop
+        _save_shops(shops)
+        if customer_id:
+            rows = _load()
+            for row in rows:
+                if row.get("id") == customer_id:
+                    row["shop_id"] = shop_id
+            _save(rows)
+        return {"ok": True, "shop": _shop_view(shop_id, shop)}
+
+    return {"ok": False, "message": "Pay via UPI first. A txn_id is required to activate the plan."}
+
+
+@app.post("/api/payments/create")
+async def create_payment(
+    email: str = Form(...),
+    tier: str = Form(...),
+    interval: str = Form("month"),
+    phone: str = Form(""),
+    name: str = Form(""),
+):
+    if tier not in {"Starter", "Pro", "Advanced"}:
+        return {"ok": False, "message": "Unknown plan"}
+    interval = "year" if interval == "year" else "month"
+    email = email.strip()[:80]
+    if "@" not in email:
+        return {"ok": False, "message": "Enter a valid email."}
+    amount = _plan_amount(tier, interval)
+    if amount <= 0:
+        return {"ok": False, "message": "Price not configured."}
+    txn_id = str(int(datetime.now(timezone.utc).timestamp() * 1000))
+    phone = re.sub(r"\D", "", phone)[:15]
+    name = (name or email.split("@")[0])[:40]
+    note_parts = ["MEASULOR", txn_id, tier.upper(), interval.upper(), phone or "0"]
+    upi_note = "-".join(note_parts)[:80]
+    upi_url = (
+        "upi://pay?pa=" + urllib.parse.quote(UPI_VPA)
+        + "&pn=" + urllib.parse.quote(UPI_NAME)
+        + "&am=" + str(amount)
+        + "&cu=INR&tn=" + urllib.parse.quote(upi_note)
+    )
+    row = {
+        "txn_id": txn_id,
+        "product": "measulor",
+        "email": email,
+        "phone": phone,
+        "name": name,
+        "tier": tier,
+        "interval": interval,
+        "amount": amount,
+        "status": "PENDING",
+        "upi_note": upi_note,
+        "upi_url": upi_url,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "paid_until": None,
+    }
+    payments = _load_payments()
+    payments.insert(0, row)
+    _save_payments(payments)
+    return {
+        "ok": True,
+        "payment": row,
+        "vpa": UPI_VPA,
+        "payee": UPI_NAME,
+        "qr_data": upi_url,
+    }
+
+
+@app.get("/api/payments/status")
+def payment_status(txn_id: str = ""):
+    if not txn_id:
+        return {"ok": False, "message": "txn_id required"}
+    payments = _load_payments()
+    pay = next((p for p in payments if str(p.get("txn_id")) == txn_id), None)
+    if not pay:
+        return {"ok": False, "message": "Not found"}
+    return {"ok": True, "payment": pay}
+
+
+@app.get("/api/payments")
+def list_payments(product: str = "", status: str = "", q: str = "", key: str = ""):
+    expected = _admin_password()
+    if not key or not _password_matches(key, expected):
+        return {"ok": False, "message": "Unauthorized"}
+    rows = _load_payments()
+    if product:
+        rows = [r for r in rows if str(r.get("product", "")).lower() == product.lower()]
+    if status:
+        rows = [r for r in rows if str(r.get("status", "")).upper() == status.upper()]
+    if q:
+        qq = q.lower()
+        rows = [
+            r for r in rows
+            if qq in " ".join(str(r.get(k) or "").lower() for k in ("email", "phone", "name", "txn_id", "tier", "upi_note"))
+        ]
+    return {"ok": True, "payments": rows[:200]}
+
+
+@app.patch("/api/payments")
+async def update_payment(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    key = str(body.get("key") or "")
+    expected = _admin_password()
+    if not key or not _password_matches(key, expected):
+        return {"ok": False, "message": "Unauthorized"}
+    txn_id = str(body.get("txn_id") or body.get("txnId") or "")
+    status = str(body.get("status") or "").upper()
+    if not txn_id:
+        return {"ok": False, "message": "txn_id required"}
+    if status not in {"PAID", "PENDING", "CANCELLED"}:
+        return {"ok": False, "message": "status must be PAID, PENDING, or CANCELLED"}
+    payments = _load_payments()
+    pay = next((p for p in payments if str(p.get("txn_id")) == txn_id), None)
+    if not pay:
+        return {"ok": False, "message": "Not found"}
+    pay["status"] = status
+    if status == "PAID":
+        interval = pay.get("interval") or "month"
+        pay["paid_until"] = _period_end(interval)
+        pay["paid_at"] = datetime.now(timezone.utc).isoformat()
+        email = (pay.get("email") or "").strip().lower()
+        if email and "@" in email:
+            shop_id = hashlib.sha256(email.encode()).hexdigest()[:16]
+            shops = _load_shops()
+            shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
+            if shop.get("plan") != "Admin":
+                shop["email"] = pay.get("email")
+                shop["phone"] = pay.get("phone") or ""
+                shop["plan"] = pay.get("tier") or "Starter"
+                shop["interval"] = interval
+                shop["paid_until"] = pay["paid_until"]
+                shop["last_txn_id"] = txn_id
+                seats = [s for s in shop.get("seats") or [] if s != shop["email"]]
+                shop["seats"] = [shop["email"], *seats][: SEAT_LIMIT.get(shop["plan"], 1)]
+                shops[shop_id] = shop
+                _save_shops(shops)
+    _save_payments(payments)
+    return {"ok": True, "payment": pay}
 
 
 @app.post("/api/seats")
