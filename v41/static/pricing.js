@@ -73,13 +73,17 @@ $("pay-close").addEventListener("click", () => {
 $("sheet").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("form-error").textContent = "";
-  const email = $("email").value.trim();
   const name = $("name").value.trim();
-  const phone = $("phone").value.trim();
-  if (!email || !picked) return;
+  const phone = $("phone").value.trim().replace(/\D/g, "");
+  if (!phone || phone.length < 8) {
+    $("form-error").textContent = "Enter a valid mobile number.";
+    return;
+  }
+  if (!picked) return;
   try {
     const data = new FormData();
-    data.append("email", email);
+    // Shop id is derived from phone on the server; no email collected on pricing.
+    data.append("email", phone + "@phone.measulor");
     data.append("name", name);
     data.append("phone", phone);
     data.append("tier", picked.name);
@@ -101,7 +105,8 @@ $("sheet").addEventListener("submit", async (event) => {
 function showPay(body) {
   const pay = body.payment;
   const method = (pay.method || body.method || "upi").toLowerCase();
-  $("pay-meta").textContent = pay.tier + " · " + pay.interval + " · " + pay.email + " · " + method.toUpperCase();
+  const who = pay.phone || (pay.email || "").replace(/@phone\.measulor$/, "") || pay.email;
+  $("pay-meta").textContent = pay.tier + " · " + pay.interval + " · " + who + " · " + method.toUpperCase();
   $("wait-ref").textContent = "TxnId " + pay.txn_id;
   $("pay-error").textContent = "";
   if (method === "cash") {
