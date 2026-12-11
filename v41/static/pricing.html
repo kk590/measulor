@@ -36,11 +36,26 @@
     .row { display: flex; gap: 8px; margin-top: 14px; }
     .row button { flex: 1; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--text); }
     .row button[type="submit"], .row button.primary { background: var(--green); color: #04120c; border: 0; }
+    .row button:disabled { opacity: .55; cursor: wait; }
     .err { color: #fca5a5; font-size: .85rem; min-height: 1.2em; }
     .pay-box { text-align: center; margin-top: 12px; }
     .pay-box img { background: #fff; padding: 10px; border-radius: 12px; width: 180px; height: 180px; }
     .note { word-break: break-all; font-size: .78rem; color: var(--muted); margin-top: 8px; }
     .waiting { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); color: var(--muted); font-size: .85rem; }
+    .loader-wrap {
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      margin-top: 8px; padding: 16px 12px;
+      border: 1px solid var(--line); border-radius: 12px; background: #0c1220;
+    }
+    .loader-wrap[hidden] { display: none; }
+    .spinner {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 3px solid #243044; border-top-color: var(--green);
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loader-title { color: var(--text); font-weight: 700; font-size: .95rem; }
+    .loader-sub { color: var(--muted); font-size: .8rem; text-align: center; line-height: 1.4; max-width: 22rem; }
   </style>
 </head>
 <body>
@@ -97,6 +112,11 @@
     <div class="waiting" id="waiting">
       Payment pending. After you pay (UPI or cash), wait here — confirmation is manual.
       <br><span id="wait-ref"></span>
+    </div>
+    <div class="loader-wrap" id="loader" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="loader-title" id="loader-title">Checking payment…</div>
+      <div class="loader-sub" id="loader-sub">Waiting for admin confirmation after UPI or cash.</div>
     </div>
     <p class="err" id="pay-error"></p>
     <div class="row">

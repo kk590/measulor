@@ -5,6 +5,28 @@ let picked = null;
 let currentPay = null;
 let pollTimer = null;
 
+function showLoader(title, sub) {
+  $("loader").hidden = false;
+  if (title) $("loader-title").textContent = title;
+  if (sub) $("loader-sub").textContent = sub;
+  $("pay-error").textContent = "";
+  const btn = $("pay-check");
+  if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+}
+
+function hideLoader() {
+  $("loader").hidden = true;
+  const btn = $("pay-check");
+  if (btn) { btn.disabled = false; btn.textContent = "I have paid — check status"; }
+}
+
+function showPendingLoader() {
+  showLoader(
+    "Still waiting for confirmation",
+    "Payment is pending. Pay with UPI or hand over cash, then wait while admin marks it paid. This screen keeps checking."
+  );
+}
+
 function priceLine(amount, unit, alt) {
   const price = document.createElement("p");
   price.className = alt ? "price alt" : "price";
@@ -67,6 +89,7 @@ function openCheckout(tier, which) {
 $("close").addEventListener("click", () => { $("checkout").hidden = true; });
 $("pay-close").addEventListener("click", () => {
   $("pay").hidden = true;
+  hideLoader();
   if (pollTimer) clearInterval(pollTimer);
 });
 
@@ -82,7 +105,6 @@ $("sheet").addEventListener("submit", async (event) => {
   if (!picked) return;
   try {
     const data = new FormData();
-    // Shop id is derived from phone on the server; no email collected on pricing.
     data.append("email", phone + "@phone.measulor");
     data.append("name", name);
     data.append("phone", phone);
@@ -109,6 +131,7 @@ function showPay(body) {
   $("pay-meta").textContent = pay.tier + " · " + pay.interval + " · " + who + " · " + method.toUpperCase();
   $("wait-ref").textContent = "TxnId " + pay.txn_id;
   $("pay-error").textContent = "";
+  hideLoader();
   if (method === "cash") {
     $("pay-title").textContent = "Pay ₹" + pay.amount + " in cash";
     $("upi-box").hidden = true;
@@ -156,17 +179,20 @@ async function activateAndGo(pay) {
 $("pay-check").addEventListener("click", async () => {
   if (!currentPay) return;
   $("pay-error").textContent = "";
+  showLoader("Checking payment…", "Looking up UPI or cash confirmation for this TxnId.");
   try {
     const pay = await checkStatus(currentPay.txn_id);
     currentPay = pay;
     if (String(pay.status).toUpperCase() === "PAID") {
       if (pollTimer) clearInterval(pollTimer);
-      $("waiting").textContent = "Payment confirmed. Activating your plan…";
+      showLoader("Payment confirmed", "Activating your plan…");
       await activateAndGo(pay);
     } else {
-      $("pay-error").textContent = "Still pending. Pay with UPI or hand over cash, then wait for admin confirmation.";
+      showPendingLoader();
+      startPoll(currentPay.txn_id);
     }
   } catch (err) {
+    hideLoader();
     $("pay-error").textContent = err.message;
   }
 });
@@ -179,8 +205,10 @@ function startPoll(txnId) {
       currentPay = pay;
       if (String(pay.status).toUpperCase() === "PAID") {
         clearInterval(pollTimer);
-        $("waiting").textContent = "Payment confirmed. Activating your plan…";
+        showLoader("Payment confirmed", "Activating your plan…");
         await activateAndGo(pay);
+      } else if ($("loader") && !$("loader").hidden) {
+        showPendingLoader();
       }
     } catch (_) {}
   }, 4000);
