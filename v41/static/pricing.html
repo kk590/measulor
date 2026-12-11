@@ -25,7 +25,7 @@
     .price span, .price.alt span { font-size: .85rem; font-weight: 500; color: var(--muted); }
     ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
     li { padding-left: 1.1rem; position: relative; }
-    li::before { content: "\2713"; position: absolute; left: 0; color: var(--green); }
+    li::before { content: "✓"; position: absolute; left: 0; color: var(--green); }
     button.buy { margin-top: auto; width: 100%; border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 800; color: #04120c; background: var(--green); cursor: pointer; box-shadow: 0 0 18px rgba(52, 211, 153, .35); }
     button.buy.alt { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 8px; box-shadow: none; }
     .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: grid; place-items: center; padding: 16px; z-index: 40; }
@@ -47,14 +47,14 @@
 <main>
   <div class="brand"><span class="mark"></span> MEASULOR <a href="/">Measure</a></div>
   <h1>Plans for tailor shops</h1>
-  <p class="sub">Pay each period with UPI. Status stays pending until the payment is confirmed. Monthly and yearly both renew the same way.</p>
-  <div class="pill" id="where">UPI \u00b7 India</div>
+  <p class="sub">Pay each period with UPI or cash (offline). Status stays pending until the payment is confirmed. Monthly and yearly both renew the same way.</p>
+  <div class="pill" id="where">UPI · India</div>
   <div class="grid" id="tiers"></div>
 </main>
 
 <div class="overlay" id="checkout" hidden>
   <form class="sheet" id="sheet">
-    <div class="pill">UPI checkout</div>
+    <div class="pill">Checkout</div>
     <h2 id="checkout-title">Subscribe</h2>
     <p class="sub" id="checkout-price"></p>
     <label>Shop email</label>
@@ -63,33 +63,47 @@
     <input id="name" type="text" maxlength="40" placeholder="Your name" autocomplete="name">
     <label>Phone</label>
     <input id="phone" type="tel" maxlength="15" placeholder="10-digit mobile" inputmode="tel" autocomplete="tel">
+    <label>Payment method</label>
+    <div class="methods" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+      <label style="display:flex;align-items:center;gap:8px;margin:0;color:var(--text);font-size:.9rem;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:10px 12px;flex:1">
+        <input type="radio" name="method" value="upi" checked style="width:auto"> UPI
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin:0;color:var(--text);font-size:.9rem;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:10px 12px;flex:1">
+        <input type="radio" name="method" value="cash" style="width:auto"> Cash / offline
+      </label>
+    </div>
     <p class="err" id="form-error"></p>
     <div class="row">
       <button type="button" id="close">Cancel</button>
-      <button type="submit" class="primary">Continue to UPI</button>
+      <button type="submit" class="primary">Continue</button>
     </div>
   </form>
 </div>
 
 <div class="overlay" id="pay" hidden>
   <div class="sheet">
-    <div class="pill">UPI payment</div>
-    <h2 id="pay-title">Pay with UPI</h2>
+    <div class="pill">Payment</div>
+    <h2 id="pay-title">Pay</h2>
     <p class="sub" id="pay-meta"></p>
-    <div class="pay-box">
+    <div class="pay-box" id="upi-box">
       <img id="qr" alt="UPI QR">
       <p class="note" id="upi-string"></p>
       <a class="buy" id="upi-open" href="#" style="display:inline-block;text-decoration:none;margin-top:10px;width:auto;padding:12px 18px;">Pay via UPI App</a>
       <p class="note" id="upi-note"></p>
     </div>
+    <div class="pay-box" id="cash-box" hidden>
+      <p style="font-size:1.05rem;font-weight:700;margin:8px 0">Cash / offline payment</p>
+      <p class="sub" id="cash-instructions">Hand over cash to the shop owner or agent. Keep the TxnId on this screen. Plan unlocks after they confirm receipt.</p>
+      <p class="note" id="cash-note"></p>
+    </div>
     <div class="waiting" id="waiting">
-      Payment pending. After you pay, wait here \u2014 confirmation is manual (same as advisory bookings).
+      Payment pending. After you pay (UPI or cash), wait here — confirmation is manual.
       <br><span id="wait-ref"></span>
     </div>
     <p class="err" id="pay-error"></p>
     <div class="row">
       <button type="button" id="pay-close">Close</button>
-      <button type="button" class="primary" id="pay-check">I have paid \u2014 check status</button>
+      <button type="button" class="primary" id="pay-check">I have paid — check status</button>
     </div>
   </div>
 </div>
