@@ -432,7 +432,7 @@ async def subscribe(
         if str(pay.get("status", "")).upper() != "PAID":
             return {"ok": False, "message": "Payment still pending. Pay via UPI or cash, then wait for confirmation."}
         if str(pay.get("email", "")).lower() != email.lower():
-            return {"ok": False, "message": "Payment email does not match."}
+            return {"ok": False, "message": "Payment does not match this account."}
         if pay.get("tier") != tier or pay.get("interval") != interval:
             return {"ok": False, "message": "Payment does not match this plan."}
         shop["email"] = email
@@ -461,7 +461,7 @@ async def subscribe(
 
 @app.post("/api/payments/create")
 async def create_payment(
-    email: str = Form(...),
+    email: str = Form(""),
     tier: str = Form(...),
     interval: str = Form("month"),
     phone: str = Form(""),
@@ -473,15 +473,17 @@ async def create_payment(
         return {"ok": False, "message": "Unknown plan"}
     interval = "year" if interval == "year" else "month"
     method = "cash" if str(method).strip().lower() in {"cash", "offline", "cod"} else "upi"
-    email = email.strip()[:80]
-    if "@" not in email:
-        return {"ok": False, "message": "Enter a valid email."}
+    phone = re.sub(r"\D", "", phone or "")[:15]
+    email = (email or "").strip()[:80]
+    if not email or "@" not in email:
+        if len(phone) < 8:
+            return {"ok": False, "message": "Enter a valid mobile number."}
+        email = phone + "@phone.measulor"
     amount = _plan_amount(tier, interval)
     if amount <= 0:
         return {"ok": False, "message": "Price not configured."}
     txn_id = str(int(datetime.now(timezone.utc).timestamp() * 1000))
-    phone = re.sub(r"\D", "", phone)[:15]
-    name = (name or email.split("@")[0])[:40]
+    name = (name or phone or email.split("@")[0])[:40]
     note_parts = ["MEASULOR", txn_id, tier.upper(), interval.upper(), phone or "0"]
     if method == "cash":
         note_parts.insert(1, "CASH")
