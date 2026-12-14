@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b14">
   <title>Pricing · Measulor</title>
   <style>
     :root { color-scheme: dark; --bg:#070b14; --card:#121826; --line:#243044; --text:#e8eef8; --muted:#93a0b5; --green:#34d399; --blue:#60a5fa; }
@@ -12,7 +13,16 @@
     .brand { display: flex; align-items: center; gap: 10px; letter-spacing: .14em; font-size: .78rem; color: var(--muted); }
     .brand a { margin-left: auto; letter-spacing: .04em; text-decoration: none; color: #04120c; background: var(--green); border-radius: 999px; padding: 8px 14px; font-weight: 800; box-shadow: 0 0 16px rgba(52, 211, 153, .45); }
     .mark { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
-    h1 { font-size: 2rem; line-height: 1.1; margin: 14px 0 8px; }
+    h1 { font-size: 1.65rem; line-height: 1.15; margin: 14px 0 8px; }
+    .sheet input, button.buy, .row button { font-size: 16px; min-height: 48px; }
+    @media (max-width: 640px) {
+      .overlay { align-items: end; padding: 0; }
+      .sheet {
+        width: 100%;
+        border-radius: 20px 20px 0 0;
+        padding-bottom: calc(18px + env(safe-area-inset-bottom));
+      }
+    }
     .sub { color: var(--muted); max-width: 36rem; }
     .pill { display: inline-block; margin-top: 8px; font-size: .75rem; letter-spacing: .04em; color: #fbbf24; border: 1px solid #78580f; border-radius: 999px; padding: 4px 10px; }
     .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }

@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Measulor</title>
   <style>
     :root {
@@ -114,7 +116,23 @@
       border: 1px solid rgba(52, 211, 153, .7);
       box-shadow: 0 0 18px rgba(52, 211, 153, .22);
     }
-    .scan-pill[hidden] { display: none; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { overflow-x: hidden; }
+    main { max-width: 480px; margin: 0 auto; padding: 16px 16px calc(28px + env(safe-area-inset-bottom)); }
+    input, select, button { font-size: 16px; min-height: 48px; }
+    .grid { grid-template-columns: 1fr; }
+    @media (min-width: 520px) { .grid { grid-template-columns: 1fr 1fr; } }
+    .stage { aspect-ratio: auto; min-height: 68vh; max-height: 78vh; }
+    #align-text, #turn-text { font-size: 1.05rem; line-height: 1.25; padding: 0 16px; }
+    #turn-text { font-size: 1.15rem; }
+    .actions {
+      position: sticky; bottom: 0; z-index: 4;
+      margin: 8px -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, #121826 70%, rgba(18, 24, 38, 0));
+    }
+    #go { margin-top: 8px; min-height: 54px; }
+    #record { background: #2563eb; }
+    .scan-pill[hidden] { display: none !important; }
     .scan-pill strong { font-size: 1.55rem; line-height: 1; color: var(--green); }
     .scan-pill span { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: #a7f3d0; }
   </style>
@@ -164,8 +182,12 @@
       </div>
     </div>
 
-    <h2 style="margin-top:18px">How to record</h2>
-    <p class="sub">Open the camera and follow its instructions.</p>
+    <h2 style="margin-top:18px">Record the turn</h2>
+    <ol class="steps">
+      <li><span class="num">1</span><span><b>Open the camera</b> and put the person inside the box, head to feet.</span></li>
+      <li><span class="num">2</span><span><b>Follow the words</b> on the picture. Hold the A4 sheet, then turn slowly.</span></li>
+      <li><span class="num">3</span><span><b>Get measurements.</b> The green numbers are the cutting sizes.</span></li>
+    </ol>
 
     <div id="stage" class="stage" hidden>
       <video id="live" playsinline autoplay muted></video>
@@ -184,9 +206,11 @@
       <small>The full video stays on the phone. Only sharp frames are sent.</small>
     </label>
     <div id="thumbs" class="thumbs"></div>
-    <p id="status"></p>
-    <p id="error" class="err"></p>
-    <button type="submit" id="go">Get measurements</button>
+    <div class="actions">
+      <p id="status"></p>
+      <p id="error" class="err"></p>
+      <button type="submit" id="go">Get measurements</button>
+    </div>
   </form>
 
   <section id="result" class="card" hidden>

@@ -281,6 +281,8 @@ function showResult(customer) {
     })();
   }
   $("result").hidden = false;
+  $("form").hidden = true;
+  $("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 let recordedFile = null;
@@ -305,6 +307,7 @@ async function openCamera() {
   const stage = $("stage");
   live.srcObject = cameraStream;
   stage.hidden = false;
+  stage.scrollIntoView({ behavior: "smooth", block: "center" });
   $("align-text").textContent = "A4 sheet on the chest for 2 seconds";
   $("turn-text").textContent = "Or an ArUco marker on the wall";
   await live.play();
@@ -470,8 +473,12 @@ $("form").addEventListener("submit", async (event) => {
 
 $("again").addEventListener("click", () => {
   $("result").hidden = true;
+  $("form").hidden = false;
   $("form").reset();
   $("thumbs").replaceChildren();
+  recordedFile = null;
+  $("file-title").textContent = "Or upload a video instead";
+  $("form").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 refreshList();
