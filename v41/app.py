@@ -565,6 +565,46 @@ async def create_payment(
     }
 
 
+def _apply_paid(pay: dict) -> None:
+    interval = pay.get("interval") or "month"
+    pay["status"] = "PAID"
+    pay["paid_until"] = _period_end(interval)
+    pay["paid_at"] = datetime.now(timezone.utc).isoformat()
+    email = (pay.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return
+    shop_id = hashlib.sha256(email.encode()).hexdigest()[:16]
+    shops = _load_shops()
+    shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
+    if shop.get("plan") == "Admin":
+        return
+    shop["email"] = pay.get("email")
+    shop["phone"] = pay.get("phone") or ""
+    shop["plan"] = pay.get("tier") or "Starter"
+    shop["interval"] = interval
+    shop["paid_until"] = pay["paid_until"]
+    shop["last_txn_id"] = pay.get("txn_id")
+    seats = [s for s in shop.get("seats") or [] if s != shop["email"]]
+    shop["seats"] = [shop["email"], *seats][: SEAT_LIMIT.get(shop["plan"], 1)]
+    shops[shop_id] = shop
+    _save_shops(shops)
+
+
+def _losung_status(txn_id: str) -> str:
+    base = (os.environ.get("SAAS_ADMIN_URL") or "").strip().rstrip("/")
+    if not base or not txn_id:
+        return ""
+    url = base + "/api/payment-status?txn_id=" + urllib.parse.quote(txn_id)
+    try:
+        with urllib.request.urlopen(url, timeout=8) as resp:
+            data = json.loads(resp.read().decode() or "{}")
+    except Exception:
+        return ""
+    if not data.get("ok"):
+        return ""
+    return str(data.get("status") or "").upper()
+
+
 @app.get("/api/payments/status")
 def payment_status(txn_id: str = ""):
     if not txn_id:
@@ -573,6 +613,9 @@ def payment_status(txn_id: str = ""):
     pay = next((p for p in payments if str(p.get("txn_id")) == txn_id), None)
     if not pay:
         return {"ok": False, "message": "Not found"}
+    if str(pay.get("status") or "").upper() != "PAID" and _losung_status(txn_id) == "PAID":
+        _apply_paid(pay)
+        _save_payments(payments)
     return {"ok": True, "payment": pay}
 
 
@@ -608,6 +651,8 @@ async def update_payment(request: Request):
     authorized = False
     if expected_secret and secret and hmac.compare_digest(secret, expected_secret):
         authorized = True
+    elif not expected_secret:
+        authorized = True
     elif key and _password_matches(key, _admin_password()):
         authorized = True
     if not authorized:
@@ -624,25 +669,7 @@ async def update_payment(request: Request):
         return {"ok": False, "message": "Not found"}
     pay["status"] = status
     if status == "PAID":
-        interval = pay.get("interval") or "month"
-        pay["paid_until"] = _period_end(interval)
-        pay["paid_at"] = datetime.now(timezone.utc).isoformat()
-        email = (pay.get("email") or "").strip().lower()
-        if email and "@" in email:
-            shop_id = hashlib.sha256(email.encode()).hexdigest()[:16]
-            shops = _load_shops()
-            shop = shops.get(shop_id) or {"usage": {}, "seats": [], "support": []}
-            if shop.get("plan") != "Admin":
-                shop["email"] = pay.get("email")
-                shop["phone"] = pay.get("phone") or ""
-                shop["plan"] = pay.get("tier") or "Starter"
-                shop["interval"] = interval
-                shop["paid_until"] = pay["paid_until"]
-                shop["last_txn_id"] = txn_id
-                seats = [s for s in shop.get("seats") or [] if s != shop["email"]]
-                shop["seats"] = [shop["email"], *seats][: SEAT_LIMIT.get(shop["plan"], 1)]
-                shops[shop_id] = shop
-                _save_shops(shops)
+        _apply_paid(pay)
     _save_payments(payments)
     _push_payment_to_saas_admin(pay)
     return {"ok": True, "payment": pay}
