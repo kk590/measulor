@@ -9,6 +9,7 @@
   };
   let payment = { required: false };
   let pollTimer = null;
+  let otpStep = "phone";
 
   function showError(message) {
     const el = $("error");
@@ -20,19 +21,67 @@
   async function api(path, options = {}) {
     const response = await fetch(path, { credentials: "same-origin", ...options });
     let body = {};
-    try { body = await response.json(); } catch (_) { /* non-JSON error */ }
+    try { body = await response.json(); } catch (_) {}
     return { ok: response.ok, status: response.status, body };
   }
 
+  function formatUntil(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function renderAuth(user, authenticated) {
+    const form = $("otp-form");
+    const status = $("auth-status");
+    const userEl = $("auth-user");
+    const logout = $("otp-logout");
+    if (!form) return;
+    if (authenticated && user) {
+      otpStep = "signed-in";
+      form.hidden = true;
+      if (status) status.textContent = "Signed in.";
+      if (userEl) {
+        userEl.hidden = false;
+        userEl.textContent = (user.name ? user.name + " · " : "") + (user.phone || "");
+      }
+      if (logout) logout.hidden = false;
+    } else {
+      form.hidden = false;
+      if (userEl) userEl.hidden = true;
+      if (logout) logout.hidden = true;
+      if (status) status.textContent = "Use your phone number. We send a one-time code — no password.";
+      setOtpStep("phone");
+    }
+  }
+
+  function setOtpStep(step) {
+    otpStep = step;
+    const codeWrap = $("otp-code-wrap");
+    const hint = $("otp-hint");
+    const submit = $("otp-submit");
+    if (codeWrap) codeWrap.hidden = step !== "code";
+    if (submit) submit.textContent = step === "code" ? "Verify code" : "Send code";
+    if (hint && step !== "code") hint.hidden = true;
+  }
+
   function renderEntitlement(entitlement) {
-    if (!payment.required || !$("billing")) return;
+    if (!$("billing")) return;
+    const e = entitlement || {};
     $("billing").hidden = false;
-    let text = `Subscribe for ${payment.price_label} to get unlimited scans.`;
-    if (entitlement.subscription_active) text = `Subscription active (${payment.price_label}): unlimited scans.`;
-    else if (entitlement.scans_remaining > 0) text = `${entitlement.scans_remaining} scan(s) remaining.`;
+    let text = `Subscribe for ${payment.price_label || "a plan"} to unlock scans.`;
+    if (e.subscription_active) {
+      text = `Subscription active (${payment.price_label || "plan"}): unlimited scans.`;
+    } else if (e.plan_active && e.paid_until) {
+      const period = e.interval === "year" || e.interval === "yearly" ? "Yearly" : "Monthly";
+      text = `${period} plan active until ${formatUntil(e.paid_until)}. Unlimited scans until then.`;
+    } else if (e.scans_remaining > 0) {
+      text = `${e.scans_remaining} scan(s) remaining.`;
+    }
     $("billing-status").textContent = text;
-    if ($("portal-btn")) $("portal-btn").hidden = !entitlement.customer;
-    if ($("buy-btn")) $("buy-btn").hidden = entitlement.subscription_active;
+    if ($("portal-btn")) $("portal-btn").hidden = !e.customer || !e.subscription_active;
+    if ($("buy-btn")) $("buy-btn").hidden = Boolean(e.subscription_active || e.plan_active);
   }
 
   async function claim(transactionId, email = "", attempt = 0) {
@@ -51,20 +100,25 @@
     showError(body.message || "Could not confirm your payment");
   }
 
+  async function loadMe() {
+    const { body } = await api("/api/auth/me");
+    renderAuth(body.user, body.authenticated);
+    if (body.entitlement) renderEntitlement(body.entitlement);
+    return body;
+  }
+
   async function initPayments() {
     const { body } = await api("/api/payments/config");
     payment = body || {};
-    if (!payment.required || !$("buy-btn")) return;
-    $("buy-btn").textContent = `Subscribe \u2013 ${payment.price_label}`;
-    renderEntitlement(payment.entitlement || {});
-    claimFromRedirect();
-    if (!window.Paddle || !payment.client_token) {
-      if (!payment.checkout_url) {
-        showError("Checkout is unavailable right now. Please try again later.");
-        $("buy-btn").disabled = true;
-      }
+    if (payment.authenticated) await loadMe();
+    if (!payment.required || !$("buy-btn")) {
+      if (payment.entitlement) renderEntitlement(payment.entitlement);
       return;
     }
+    $("buy-btn").textContent = `Subscribe – ${payment.price_label}`;
+    renderEntitlement(payment.entitlement || {});
+    claimFromRedirect();
+    if (!window.Paddle || !payment.client_token) return;
     if (payment.environment === "sandbox") Paddle.Environment.set("sandbox");
     Paddle.Initialize({
       token: payment.client_token,
@@ -98,11 +152,12 @@
 
   if ($("buy-btn")) {
     $("buy-btn").addEventListener("click", () => {
-      if (payment.checkout_url) {
-        window.location.href = hostedCheckoutUrl();
-        return;
+      if (payment.checkout_url) { window.location.href = hostedCheckoutUrl(); return; }
+      if (window.Paddle && payment.price_id) {
+        Paddle.Checkout.open({ items: [{ priceId: payment.price_id, quantity: 1 }] });
+      } else {
+        showError("Checkout is not configured. Pay via UPI and ask admin to Mark paid.");
       }
-      Paddle.Checkout.open({ items: [{ priceId: payment.price_id, quantity: 1 }] });
     });
   }
   if ($("portal-btn")) {
@@ -110,6 +165,56 @@
       const { ok, body } = await api("/api/payments/portal", { method: "POST" });
       if (ok && body.url) window.open(body.url, "_blank", "noopener");
       else showError(body.message || "Could not open billing portal");
+    });
+  }
+
+  if ($("otp-form")) {
+    $("otp-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      showError("");
+      const phone = ($("otp-phone") || {}).value || "";
+      const name = ($("otp-name") || {}).value || "";
+      const code = ($("otp-code") || {}).value || "";
+      const submit = $("otp-submit");
+      if (submit) submit.disabled = true;
+      try {
+        if (otpStep === "code") {
+          const { ok, body } = await api("/api/auth/otp/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phone, code, name }),
+          });
+          if (!ok) { showError(body.message || "Could not verify code"); return; }
+          renderAuth(body.user, true);
+          renderEntitlement(body.entitlement || {});
+          showError("");
+        } else {
+          const { ok, body } = await api("/api/auth/otp/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phone, name }),
+          });
+          if (!ok) { showError(body.message || "Could not send code"); return; }
+          setOtpStep("code");
+          const hint = $("otp-hint");
+          if (hint) {
+            hint.hidden = false;
+            hint.textContent = body.dev_code
+              ? `Dev code: ${body.dev_code} (SMS console mode)`
+              : `Code sent to ${body.phone || phone}. Valid ${Math.round((body.expires_in || 300) / 60)} min.`;
+          }
+          if ($("otp-code")) $("otp-code").focus();
+        }
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    });
+  }
+  if ($("otp-logout")) {
+    $("otp-logout").addEventListener("click", async () => {
+      await api("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      renderAuth(null, false);
+      renderEntitlement({});
     });
   }
 
@@ -201,7 +306,7 @@
     try {
       if (jobId) localStorage.setItem(JOB_KEY, jobId);
       else localStorage.removeItem(JOB_KEY);
-    } catch (_) { /* storage blocked */ }
+    } catch (_) {}
   }
 
   async function poll(jobId) {
@@ -226,7 +331,6 @@
   }
 
   async function refreshEntitlement() {
-    if (!payment.required) return;
     const { body } = await api("/api/payments/config");
     renderEntitlement(body.entitlement || {});
   }
@@ -256,7 +360,8 @@
       if (!ok) {
         finish();
         showError(body.message || "Upload failed");
-        if (body.payment_required && $("billing")) $("billing").scrollIntoView({ behavior: "smooth" });
+        if (body.auth_required && $("auth-card")) $("auth-card").scrollIntoView({ behavior: "smooth" });
+        else if (body.payment_required && $("billing")) $("billing").scrollIntoView({ behavior: "smooth" });
         return;
       }
       renderEntitlement(body.entitlement || {});
@@ -265,7 +370,8 @@
   }
 
   initPayments().catch(() => {});
+  loadMe().catch(() => {});
   let activeJob = null;
-  try { activeJob = localStorage.getItem(JOB_KEY); } catch (_) { /* storage blocked */ }
+  try { activeJob = localStorage.getItem(JOB_KEY); } catch (_) {}
   if (activeJob) poll(activeJob);
 })();
