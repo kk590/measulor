@@ -62,6 +62,43 @@ webhook_events = Table(
     Column("received_at", DateTime, nullable=False, default=utcnow),
 )
 
+# --- Auth (phone OTP) ---
+users = Table(
+    "users", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("phone", String(20), nullable=False, unique=True, index=True),
+    Column("name", String(120), default=""),
+    Column("email", String(200), default=""),
+    Column("created_at", DateTime, nullable=False, default=utcnow),
+    Column("last_login_at", DateTime),
+)
+
+otp_codes = Table(
+    "otp_codes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("phone", String(20), nullable=False, index=True),
+    Column("code_hash", String(64), nullable=False),
+    Column("salt", String(32), nullable=False),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("expires_at", DateTime, nullable=False),
+    Column("created_at", DateTime, nullable=False, default=utcnow),
+)
+
+# Time-boxed plan access (UPI / cash / admin mark-paid, monthly or yearly)
+access_grants = Table(
+    "access_grants", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", String(32), index=True),
+    Column("customer_id", String(64), index=True),
+    Column("phone", String(20), index=True),
+    Column("txn_id", String(64), unique=True),
+    Column("tier", String(32), default=""),
+    Column("interval", String(16), default="month"),  # month | year
+    Column("status", String(16), nullable=False, default="active"),
+    Column("paid_until", DateTime, nullable=False),
+    Column("created_at", DateTime, nullable=False, default=utcnow),
+)
+
 
 def make_engine(url: str) -> Engine:
     connect_args = {"check_same_thread": False, "timeout": 30} if url.startswith("sqlite") else {}
