@@ -1,7 +1,8 @@
-"""HTTP endpoints for Paddle checkout, purchase claiming, customer portal and webhooks."""
+"""HTTP endpoints for Paddle checkout, purchase claiming, customer portal, webhooks, and UPI unlock."""
 
 import json
 import logging
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -34,7 +35,6 @@ def _services():
 
 
 def _request_country() -> str | None:
-    """Best-effort country from edge headers. Never invent a code for Paddle."""
     for header in (
         "CF-IPCountry",
         "X-Vercel-IP-Country",
@@ -49,6 +49,14 @@ def _request_country() -> str | None:
     return None
 
 
+def _entitlement_payload(store):
+    return store.summary_for_user(
+        session.get("user_id"),
+        session.get("customer_id"),
+        session.get("phone"),
+    )
+
+
 @bp.get("/config")
 def payment_config():
     config, store, _ = _services()
@@ -59,15 +67,16 @@ def payment_config():
         "price_id": config.paddle_price_id or None,
         "checkout_url": config.paddle_checkout_url or None,
         "price_label": config.price_label,
-        "entitlement": store.summary(session.get("customer_id")),
+        "entitlement": _entitlement_payload(store),
         "customer_email": session.get("customer_email") or None,
+        "authenticated": bool(session.get("user_id")),
+        "phone": session.get("phone") or None,
         "country": _request_country(),
     })
 
 
 @bp.get("/pricing")
 def pricing_config():
-    """Public payload for the pricing page (no server API key)."""
     config, _, _ = _services()
     if not config.paddle_environment:
         return jsonify({
@@ -79,7 +88,6 @@ def pricing_config():
             "success": False,
             "message": "PADDLE_CLIENT_TOKEN is not set",
         }), 503
-
     tiers = [t.to_public() for t in load_tiers()]
     return jsonify({
         "success": True,
@@ -133,7 +141,7 @@ def claim_transaction():
     session.permanent = True
     if email:
         session["customer_email"] = email
-    return jsonify({"success": True, "entitlement": store.summary(customer_id)})
+    return jsonify({"success": True, "entitlement": _entitlement_payload(store)})
 
 
 @bp.post("/portal")
@@ -155,6 +163,39 @@ def unlink():
     session.pop("customer_id", None)
     session.pop("customer_email", None)
     return jsonify({"success": True})
+
+
+@bp.patch("")
+@bp.patch("/")
+def upi_unlock():
+    """Called by Lösung after Mark paid / Cancel.
+
+    Body: { txn_id, status, secret, interval?, tier?, phone?, paid_until? }
+    interval: month (30 days) or year (365 days).
+    """
+    _, store, _ = _services()
+    body = request.get_json(silent=True) or {}
+    expected = (os.environ.get("PAYMENT_WEBHOOK_SECRET") or os.environ.get("SAAS_ADMIN_SECRET") or "").strip()
+    got = str(body.get("secret") or body.get("webhook_secret") or "").strip()
+    if expected and got != expected:
+        return jsonify({"ok": False, "message": "Unauthorized"}), 401
+
+    txn_id = str(body.get("txn_id") or body.get("txnId") or "").strip()
+    status = str(body.get("status") or "").upper()
+    if not txn_id or status not in ("PAID", "PENDING", "CANCELLED"):
+        return jsonify({"ok": False, "message": "txn_id and status (PAID|PENDING|CANCELLED) required"}), 400
+
+    grant = store.grant_access(
+        txn_id=txn_id,
+        interval=str(body.get("interval") or "month"),
+        tier=str(body.get("tier") or ""),
+        phone=str(body.get("phone") or ""),
+        user_id=session.get("user_id"),
+        customer_id=session.get("customer_id"),
+        paid_until=body.get("paid_until"),
+        status=status,
+    )
+    return jsonify({"ok": True, "grant": grant, "entitlement": _entitlement_payload(store)})
 
 
 @bp.post("/webhook")
