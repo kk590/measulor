@@ -19,7 +19,15 @@ from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from cloud import DepthEngine, height_formula, keep_person, measure_cloud, pixels_per_cm, scale_to_cm, xyz_from_depth
+from cloud import (
+    DepthEngine,
+    body_mesh,
+    height_formula,
+    measure_cloud,
+    pixels_per_cm,
+    scale_to_cm,
+    spin_cloud,
+)
 
 APP_DIR = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR", "/tmp/measulor-v41"))
@@ -140,6 +148,7 @@ def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str,
         raise RuntimeError("Could not read the first frame")
     ppc, source = pixels_per_cm(first, height_cm)
     clouds = []
+    face_count = 0
     for path in paths:
         image = cv2.imread(str(path))
         if image is None:
@@ -150,18 +159,20 @@ def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str,
         depth, intr = ENGINE.depth(str(tmp), image.shape[:2])
         if depth.shape[:2] != image.shape[:2]:
             depth = cv2.resize(depth, (image.shape[1], image.shape[0]))
-        pts = keep_person(xyz_from_depth(depth, intr))
-        if len(pts):
-            clouds.append(pts)
+        verts, faces = body_mesh(depth, intr)
+        if len(verts):
+            clouds.append(spin_cloud(verts, len(clouds), max(len(paths), 1)))
+            face_count += faces
         tmp.unlink(missing_ok=True)
-    if ENGINE.mode != "cpp" or not clouds:
+    if ENGINE.mode == "none" or not clouds:
         measured = height_formula(height_cm, cloth, body)
         return {
             "mode": "fallback",
-            "note": "Fallback Mode - Approximate. The depth model is not loaded, so these are not a 3D slice.",
+            "note": "Fallback Mode - Approximate. The depth model is not loaded, so these are not a 3D mesh.",
             "measurements": measured,
             "preview": [],
             "engine": ENGINE.mode,
+            "mesh": {"vertices": 0, "faces": 0},
         }
     cloud = np.concatenate(clouds, axis=0)
     if len(cloud) > 50000:
@@ -169,12 +180,11 @@ def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str,
     cloud, scale = scale_to_cm(cloud, height_cm, ppc, source)
     measured = measure_cloud(cloud, gender, cloth, body)
     if measured["raw"].get("chest") is None:
-        measured = height_formula(height_cm, cloth, body)
-        mode = "fallback"
-        note = "Fallback Mode - Approximate. The cloud had no usable chest slice."
+        mode = "mesh"
+        note = "3D mesh was built from the turn, but the chest slice was too thin. Retake with head and feet in frame."
     else:
-        mode = "depth"
-        note = "Depth slice on this video. Cutting sizes subtract a small cloth allowance. One trial fitting is still recommended for blouse and sherwani."
+        mode = "mesh"
+        note = "3D mesh from Depth Anything V2, scaled to the height you entered. Girths are a slice of that mesh, not a tape."
     step = max(1, len(cloud) // 2000)
     preview = np.round(cloud[::step][:2000], 1).tolist()
     return {
@@ -184,6 +194,7 @@ def process_frames(paths: list[Path], height_cm: float, gender: str, cloth: str,
         "preview": preview,
         "engine": ENGINE.mode,
         "scale": scale,
+        "mesh": {"vertices": int(len(cloud)), "faces": int(face_count)},
     }
 
 
@@ -270,13 +281,17 @@ async def upload(
         try:
             result = process_frames(paths, height_cm, gender, cloth_type, body_type)
         except Exception as exc:
-            result = {
-                "mode": "fallback",
-                "note": "Fallback Mode - Approximate. " + str(exc)[:180],
-                "measurements": height_formula(height_cm, cloth_type, body_type),
-                "preview": [],
-                "engine": ENGINE.mode,
-            }
+            if ENGINE.mode == "none":
+                result = {
+                    "mode": "fallback",
+                    "note": "Fallback Mode - Approximate. " + str(exc)[:180],
+                    "measurements": height_formula(height_cm, cloth_type, body_type),
+                    "preview": [],
+                    "engine": ENGINE.mode,
+                    "mesh": {"vertices": 0, "faces": 0},
+                }
+            else:
+                return {"ok": False, "message": "The 3D mesh could not be measured. " + str(exc)[:180]}
     finally:
         for path in job.glob("*"):
             path.unlink(missing_ok=True)

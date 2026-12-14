@@ -56,11 +56,33 @@ def pixels_per_cm(frame: np.ndarray, height_cm: float) -> tuple[float, str]:
 
 
 class DepthEngine:
+    """Depth Anything V2 Small (ONNX) or depth-anything.cpp. No fake depth."""
+
     def __init__(self):
         self.mode = "none"
         self.lib = None
         self.ctx = None
+        self.session = None
+        self.input_name = ""
         self._try_cpp()
+        if self.mode == "none":
+            self._try_onnx()
+
+    def _try_onnx(self) -> None:
+        path = os.environ.get("DEPTH_ONNX", "/app/depth.onnx")
+        if not (os.path.isfile(path) and os.path.getsize(path) > 1_000_000):
+            return
+        try:
+            import onnxruntime as ort
+
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 1
+            opts.inter_op_num_threads = 1
+            self.session = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
+            self.input_name = self.session.get_inputs()[0].name
+            self.mode = "onnx"
+        except Exception:
+            self.mode = "none"
 
     def _try_cpp(self) -> None:
         if ctypes is None:
@@ -97,8 +119,10 @@ class DepthEngine:
         """Return depth HxW and 3x3 intrinsics."""
         h, w = shape
         intr = np.array([[0.9 * w, 0, w / 2], [0, 0.9 * w, h / 2], [0, 0, 1]], dtype=np.float32)
+        if self.mode == "onnx":
+            return self._onnx_depth(image_path, shape)
         if self.mode != "cpp":
-            return self._relative_depth(image_path, shape), intr
+            raise RuntimeError("Depth model is not loaded")
         hh, ww = ctypes.c_int(), ctypes.c_int()
         depth_p = ctypes.POINTER(ctypes.c_float)()
         conf_p = ctypes.POINTER(ctypes.c_float)()
@@ -112,7 +136,7 @@ class DepthEngine:
             ext, inn, ctypes.byref(metric),
         )
         if rc != 0 or not depth_p:
-            return self._relative_depth(image_path, shape), intr
+            raise RuntimeError("Depth model returned no depth")
         arr = np.ctypeslib.as_array(depth_p, shape=(hh.value * ww.value,)).copy()
         self.lib.da_capi_free_floats(depth_p)
         if conf_p:
@@ -124,6 +148,29 @@ class DepthEngine:
         if fx > 1 and fy > 1:
             intr = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=np.float32)
         return depth.astype(np.float32), intr
+
+    def _onnx_depth(self, image_path: str, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+        """Depth Anything V2. Larger network output means closer, so Z is inverted."""
+        bgr = cv2.imread(image_path, cv2.IMREAD_COLOR)
+        if bgr is None:
+            raise RuntimeError("Could not read a frame for the depth model")
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        rgb = cv2.resize(rgb, (518, 518), interpolation=cv2.INTER_CUBIC)
+        x = rgb.astype(np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        x = (x - mean) / std
+        x = np.transpose(x, (2, 0, 1))[None, ...]
+        out = self.session.run(None, {self.input_name: x})[0]
+        pred = np.squeeze(out).astype(np.float32)
+        pred = pred - float(np.min(pred))
+        pred = pred / (float(np.max(pred)) + 1e-6)
+        # Higher network score is closer. Camera Z grows away from the lens.
+        z = 1.0 / (pred + 0.2)
+        h, w = shape
+        z = cv2.resize(z, (w, h))
+        intr = np.array([[0.9 * w, 0, w / 2], [0, 0.9 * w, h / 2], [0, 0, 1]], dtype=np.float32)
+        return z.astype(np.float32), intr
 
     def _relative_depth(self, image_path: str, shape: tuple[int, int]) -> np.ndarray:
         """Cheap stand-in when the 99 MB model is not on disk. Not metric."""
@@ -139,33 +186,67 @@ class DepthEngine:
         return near
 
 
-def xyz_from_depth(depth: np.ndarray, intr: np.ndarray) -> np.ndarray:
-    h, w = depth.shape
-    v, u = np.mgrid[0:h, 0:w]
-    z = depth.astype(np.float32)
-    valid = np.isfinite(z) & (z > 1e-4)
-    fx, fy, cx, cy = float(intr[0, 0]), float(intr[1, 1]), float(intr[0, 2]), float(intr[1, 2])
-    x = (u - cx) * z / max(fx, 1e-3)
-    y = (v - cy) * z / max(fy, 1e-3)
-    pts = np.stack([x, -y, z], axis=-1)  # Y up
-    pts = pts[valid]
-    if len(pts) > 50000:
-        pts = pts[:: len(pts) // 50000]
-    return pts.astype(np.float32)
+def body_mesh(depth: np.ndarray, intr: np.ndarray, step: int = 6) -> tuple[np.ndarray, int]:
+    """Triangle mesh of the nearer body. Returns vertices and a face count."""
+    small = depth[::step, ::step]
+    h, w = small.shape
+    if h < 4 or w < 4:
+        return np.zeros((0, 3), np.float32), 0
+    cut = float(np.percentile(small, 55))
+    mask = small <= cut
+    fx, fy = float(intr[0, 0]) / step, float(intr[1, 1]) / step
+    cx, cy = float(intr[0, 2]) / step, float(intr[1, 2]) / step
+    idx = -np.ones((h, w), dtype=np.int32)
+    verts = []
+    for v in range(h):
+        for u in range(w):
+            if not mask[v, u]:
+                continue
+            z = float(small[v, u])
+            if not math.isfinite(z) or z <= 1e-4:
+                continue
+            idx[v, u] = len(verts)
+            verts.append(((u - cx) * z / max(fx, 1e-3), -((v - cy) * z / max(fy, 1e-3)), z))
+    faces = 0
+    for v in range(h - 1):
+        for u in range(w - 1):
+            a, b = idx[v, u], idx[v, u + 1]
+            c, d = idx[v + 1, u], idx[v + 1, u + 1]
+            if min(a, b, c, d) < 0:
+                continue
+            faces += 2
+    if not verts:
+        return np.zeros((0, 3), np.float32), 0
+    return np.asarray(verts, dtype=np.float32), faces
 
 
 def keep_person(pts: np.ndarray) -> np.ndarray:
     if len(pts) < 30:
         return pts
     z = pts[:, 2]
-    med = np.median(z)
-    pts = pts[z < med + 0.5]
+    # The body is the nearer mass. An absolute +0.5 m cut breaks inverse-depth units.
+    pts = pts[z <= np.percentile(z, 55)]
+    if len(pts) < 30:
+        return pts
     center = np.median(pts, axis=0)
     dist = np.linalg.norm(pts - center, axis=1)
     mad = np.median(np.abs(dist - np.median(dist))) + 1e-6
     pts = pts[dist < np.percentile(dist, 95)]
     pts = pts[dist < (np.median(dist) + 4 * mad)]
     return pts
+
+
+def spin_cloud(pts: np.ndarray, index: int, count: int) -> np.ndarray:
+    """Place each frame of a 360 turn around the body. Y is up."""
+    if count <= 1 or len(pts) == 0:
+        return pts
+    ang = 2.0 * math.pi * index / count
+    c, s = math.cos(ang), math.sin(ang)
+    out = pts.copy()
+    x, z = pts[:, 0], pts[:, 2]
+    out[:, 0] = c * x + s * z
+    out[:, 2] = -s * x + c * z
+    return out
 
 
 def scale_to_cm(pts: np.ndarray, height_cm: float, ppc: float, source: str) -> tuple[np.ndarray, dict]:
