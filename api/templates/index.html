@@ -52,6 +52,28 @@
       </div>
     </header>
 
+    <section class="card" id="auth-card">
+      <div class="card-head"><span class="chip">00</span><h2>Sign in</h2></div>
+      <p class="muted" id="auth-status">Use your phone number. We send a one-time code — no password.</p>
+      <form id="otp-form" style="display:flex;flex-direction:column;gap:12px">
+        <label class="field">Shop name (optional)
+          <input type="text" id="otp-name" placeholder="Your shop name" autocomplete="organization" style="margin-top:8px">
+        </label>
+        <label class="field">Phone
+          <input type="tel" id="otp-phone" placeholder="+91 98xxxxxxxx" inputmode="tel" autocomplete="tel" required style="margin-top:8px">
+        </label>
+        <label class="field" id="otp-code-wrap" hidden>OTP code
+          <input type="text" id="otp-code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" style="margin-top:8px">
+        </label>
+        <p class="muted mono" id="otp-hint" hidden></p>
+        <div class="row" style="margin:0">
+          <button class="btn btn-glow" type="submit" id="otp-submit">Send code</button>
+          <button class="btn btn-secondary" type="button" id="otp-logout" hidden>Sign out</button>
+        </div>
+      </form>
+      <p class="muted" id="auth-user" hidden></p>
+    </section>
+
     <section class="card" id="billing" hidden>
       <div class="card-head"><span class="chip">04</span><h2>Your plan</h2></div>
       <p id="billing-status">Loading&hellip;</p>
