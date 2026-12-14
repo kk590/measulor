@@ -139,15 +139,24 @@ def create_job():
         return jsonify({"success": False, "message": "No photo or video provided"}), 400
 
     customer_id = session.get("customer_id")
+    user_id = session.get("user_id")
+    phone = session.get("phone")
     charge = None
     if config.require_payment:
-        if not customer_id:
-            return jsonify({"success": False, "payment_required": True,
-                            "message": "Purchase a scan to continue"}), 402
-        charge = store.consume(customer_id)
+        if not customer_id and not user_id:
+            return jsonify({
+                "success": False,
+                "payment_required": True,
+                "auth_required": not bool(user_id),
+                "message": "Sign in with your phone, then activate a monthly or yearly plan",
+            }), 402
+        charge = store.consume(customer_id, user_id=user_id, phone=phone)
         if charge is None:
-            return jsonify({"success": False, "payment_required": True,
-                            "message": "No scans remaining. Purchase another scan to continue"}), 402
+            return jsonify({
+                "success": False,
+                "payment_required": True,
+                "message": "No active plan. Pay monthly or yearly (UPI/cash or card) to unlock scans",
+            }), 402
 
     upload_dir = os.path.join(config.data_dir, "uploads")
     image_files = []
@@ -155,8 +164,8 @@ def create_job():
     try:
         for file in uploads:
             name = (file.filename or "").lower()
-            ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
-            if ext in VIDEO_EXT:
+            file_ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+            if file_ext in VIDEO_EXT:
                 paths.append(_save_video(file, upload_dir))
             else:
                 image_files.append(file)
@@ -172,7 +181,8 @@ def create_job():
         raise
 
     job_id = job_service.create(_owner_id(), paths, customer_id, charge, height_cm)
-    return jsonify({"success": True, "job_id": job_id, "entitlement": store.summary(customer_id)}), 202
+    entitlement = store.summary_for_user(user_id, customer_id, phone)
+    return jsonify({"success": True, "job_id": job_id, "entitlement": entitlement}), 202
 
 
 @bp.get("/api/jobs/<job_id>")
