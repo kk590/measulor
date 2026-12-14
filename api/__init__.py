@@ -1,4 +1,4 @@
-"""Measulor: video -> 3D model -> body measurements, monetised with Paddle."""
+"""Measulor: video -> 3D model -> body measurements, monetised with Paddle + UPI plans."""
 
 import logging
 import os
@@ -12,6 +12,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import Config
 from .db import make_engine
 from .jobs import JobService
+from .modules.auth import OtpService
+from .modules.auth import bp as auth_bp
 from .modules.payments import EntitlementStore, PaddleClient
 from .modules.payments import bp as payments_bp
 from .pipeline import run as run_pipeline
@@ -51,16 +53,19 @@ def create_app(config: Optional[Config] = None, runner=run_pipeline) -> Flask:
     engine = make_engine(config.database_url)
     entitlements = EntitlementStore(engine, config.paddle_price_id, config.scans_per_purchase)
     paddle = PaddleClient(config.paddle_api_base, config.paddle_api_key) if config.paddle_api_key else None
+    otp = OtpService(engine)
     app.extensions["measulor"] = {
         "config": config,
         "engine": engine,
         "entitlements": entitlements,
         "paddle": paddle,
+        "otp": otp,
         "jobs": JobService(engine, config, entitlements, runner),
     }
 
     app.register_blueprint(main_bp)
     app.register_blueprint(payments_bp)
+    app.register_blueprint(auth_bp)
 
     @app.after_request
     def security_headers(response):
