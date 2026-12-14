@@ -1,7 +1,6 @@
-"""Open-source phone OTP authentication for Measulor users."""
+"""Open-source phone OTP authentication for Measulor shops."""
 
-from .otp import OtpStore
+from .otp import OtpService
 from .routes import bp
-from .sms import send_otp_sms
 
-__all__ = ["OtpStore", "bp", "send_otp_sms"]
+__all__ = ["OtpService", "bp"]
