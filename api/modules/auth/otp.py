@@ -3,12 +3,13 @@
 Design goals (open-source friendly):
 - No proprietary auth SaaS required for the OTP logic
 - Codes stored as SHA-256 hashes, short TTL, attempt limits
-- SMS via console (dev), HTTP webhook, or MSG91 when configured
+- SMS via console (dev), shared SMS gateway, HTTP webhook, or MSG91
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -63,6 +64,9 @@ class OtpService:
         self.engine = engine
         self.sms_provider = (os.environ.get("SMS_PROVIDER") or "console").strip().lower()
         self.sms_webhook_url = (os.environ.get("SMS_WEBHOOK_URL") or "").strip()
+        # Shared open-source SMS gateway (senital-sms-service / textbee backend)
+        self.sms_gateway_url = (os.environ.get("SMS_GATEWAY_URL") or "").strip().rstrip("/")
+        self.sms_gateway_api_key = (os.environ.get("SMS_GATEWAY_API_KEY") or "").strip()
         self.msg91_auth_key = (os.environ.get("MSG91_AUTH_KEY") or "").strip()
         self.msg91_sender = (os.environ.get("MSG91_SENDER") or "MEASLR").strip()
         self.msg91_template_id = (os.environ.get("MSG91_TEMPLATE_ID") or "").strip()
@@ -199,6 +203,10 @@ class OtpService:
             logger.info("[SMS console] to=%s message=%s", phone, text)
             return True, ""
 
+        # Shared SMS gateway (open-source, multi-product)
+        if self.sms_provider in ("shared", "sms_gateway", "gateway"):
+            return self._send_shared_gateway(phone, code, text)
+
         if self.sms_provider == "webhook" and self.sms_webhook_url:
             try:
                 data = urllib.parse.urlencode({"phone": phone, "message": text, "code": code}).encode()
@@ -213,7 +221,6 @@ class OtpService:
 
         if self.sms_provider == "msg91" and self.msg91_auth_key:
             try:
-                import json
                 payload = {
                     "template_id": self.msg91_template_id or "otp",
                     "recipients": [{"mobiles": phone.lstrip("+"), "OTP": code}],
@@ -240,3 +247,46 @@ class OtpService:
         logger.warning("Unknown SMS_PROVIDER=%s — logging OTP only", self.sms_provider)
         logger.info("[SMS fallback] to=%s code=%s", phone, code)
         return True, ""
+
+    def _send_shared_gateway(self, phone: str, code: str, text: str) -> Tuple[bool, str]:
+        """Send via the shared open-source SMS gateway (textbee backend)."""
+        if not self.sms_gateway_url:
+            return False, "SMS_GATEWAY_URL is not set"
+        if not self.sms_gateway_api_key:
+            return False, "SMS_GATEWAY_API_KEY is not set"
+
+        url = f"{self.sms_gateway_url}/v1/sms/send"
+        payload = {
+            "to": phone,
+            "message": text,
+            "reference": f"measulor-otp-{phone[-4:]}-{code[:2]}",
+        }
+        body = json.dumps(payload).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "X-API-Key": self.sms_gateway_api_key,
+            "User-Agent": "Measulor-OTP/1.0",
+        }
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                if resp.status >= 400:
+                    return False, f"SMS gateway HTTP {resp.status}: {raw[:200]}"
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
+                    return True, ""
+                if data.get("success") is False:
+                    return False, data.get("error") or "SMS gateway rejected the message"
+                return True, ""
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:200]
+            logger.exception("Shared SMS gateway HTTP error")
+            return False, f"SMS gateway HTTP {exc.code}: {detail}"
+        except urllib.error.URLError as exc:
+            logger.exception("Shared SMS gateway unreachable")
+            return False, f"SMS gateway unreachable: {exc.reason}"
+        except Exception as exc:
+            logger.exception("Shared SMS gateway failed")
+            return False, str(exc)
