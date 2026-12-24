@@ -76,7 +76,10 @@ def _decode_data_url(payload: str):
 
 
 def _height_cm():
+    """Optional known height. When omitted, height is estimated from pose."""
     raw = (request.form.get("height_cm") or "").strip()
+    if not raw:
+        return None
     try:
         value = float(raw)
     except ValueError:
@@ -124,12 +127,8 @@ def create_job():
     ext = _ext()
     config, store, job_service = ext["config"], ext["entitlements"], ext["jobs"]
 
+    # Height is optional. When omitted, MediaPipe Pose estimates it from the photo.
     height_cm = _height_cm()
-    if height_cm is None:
-        return jsonify({
-            "success": False,
-            "message": "Enter the person's height in cm (120–220). That is the scale.",
-        }), 400
 
     uploads = request.files.getlist("photos") or request.files.getlist("photo")
     video = request.files.get("video")

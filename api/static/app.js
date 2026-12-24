@@ -5,7 +5,7 @@
     queued: "Waiting for a free worker...",
     photos: "Dropping blurry frames...",
     pose: "Finding the body...",
-    measurements: "Scaling to the height you entered...",
+    measurements: "Measuring from pose (height estimated automatically)...",
   };
   let payment = { required: false };
   let pollTimer = null;
@@ -218,15 +218,11 @@
     });
   }
 
-  const uploadForm = $("upload-form");
-  if (uploadForm && !$("height-cm")) {
-    const wrap = document.createElement("label");
-    wrap.className = "muted";
-    wrap.style.display = "block";
-    wrap.style.marginTop = "14px";
-    wrap.innerHTML = 'Person height (cm) <input id="height-cm" type="number" min="120" max="220" step="0.5" required placeholder="175" style="margin-left:8px;padding:8px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.35);background:#0b1020;color:#e6edf7;width:7rem">';
-    const actions = uploadForm.querySelector(".form-actions");
-    uploadForm.insertBefore(wrap, actions);
+  // Height is estimated automatically from MediaPipe Pose — no input field.
+  const existingHeight = $("height-cm");
+  if (existingHeight) {
+    const wrap = existingHeight.closest("label") || existingHeight.parentElement;
+    if (wrap) wrap.remove();
   }
 
   const dropzone = $("dropzone");
@@ -293,10 +289,16 @@
       tbody.appendChild(row);
     });
     $("confidence").textContent = `Confidence: ${result.confidence}`;
-    const anchor = result.scale && result.scale.known_cm;
-    $("model-stats").textContent = anchor
-      ? `Scaled to ${anchor} cm. Girths are 2\u03c0r on the body widths. No points tapped.`
-      : (result.note || "");
+    const scale = result.scale || {};
+    if (scale.anchor === "height" && scale.known_cm) {
+      $("model-stats").textContent =
+        `Scaled to ${scale.known_cm} cm. Girths are 2\u03c0r on the body widths. No points tapped.`;
+    } else if (scale.pose_cm) {
+      $("model-stats").textContent =
+        `Height estimated from pose: ${scale.pose_cm} cm. Girths are 2\u03c0r on the body widths.`;
+    } else {
+      $("model-stats").textContent = result.note || "";
+    }
     $("results").hidden = false;
   }
 
@@ -335,16 +337,12 @@
     renderEntitlement(body.entitlement || {});
   }
 
+  const uploadForm = $("upload-form");
   if (uploadForm) {
     uploadForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       showError("");
       if ($("results")) $("results").hidden = true;
-      const height = parseFloat(($("height-cm") || {}).value);
-      if (!height || height < 120 || height > 220) {
-        showError("Enter the person's height in cm. The tailor's height is the scale.");
-        return;
-      }
       const form = new FormData();
       const files = $("photos").files;
       if (!files || !files.length) {
@@ -352,7 +350,7 @@
         return;
       }
       for (let i = 0; i < files.length; i++) form.append("photos", files[i]);
-      form.append("height_cm", String(height));
+      // height_cm is no longer required; backend estimates it from pose.
       $("submit-btn").disabled = true;
       $("progress").hidden = false;
       $("status").textContent = "Uploading...";
