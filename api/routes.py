@@ -75,20 +75,6 @@ def _decode_data_url(payload: str):
     return cv2.imdecode(arr, cv2.IMREAD_COLOR)
 
 
-def _height_cm():
-    """Optional known height. When omitted, height is estimated from pose."""
-    raw = (request.form.get("height_cm") or "").strip()
-    if not raw:
-        return None
-    try:
-        value = float(raw)
-    except ValueError:
-        return None
-    if value < 120 or value > 220:
-        return None
-    return value
-
-
 def _save_video(file, upload_dir: str) -> str:
     name = secure_filename(file.filename or "clip.mp4")
     ext = name.rsplit(".", 1)[-1].lower()
@@ -126,9 +112,6 @@ def camera_check():
 def create_job():
     ext = _ext()
     config, store, job_service = ext["config"], ext["entitlements"], ext["jobs"]
-
-    # Height is optional. When omitted, MediaPipe Pose estimates it from the photo.
-    height_cm = _height_cm()
 
     uploads = request.files.getlist("photos") or request.files.getlist("photo")
     video = request.files.get("video")
@@ -179,7 +162,7 @@ def create_job():
             return jsonify({"success": False, "message": str(exc)}), 400
         raise
 
-    job_id = job_service.create(_owner_id(), paths, customer_id, charge, height_cm)
+    job_id = job_service.create(_owner_id(), paths, customer_id, charge)
     entitlement = store.summary_for_user(user_id, customer_id, phone)
     return jsonify({"success": True, "job_id": job_id, "entitlement": entitlement}), 202
 

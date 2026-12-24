@@ -30,15 +30,12 @@ def test_job_requires_payment(client):
 
 def test_job_validation(app, client):
     buy(app, client)
-    # Invalid optional height is ignored (treated as auto); missing photos still fails.
-    assert client.post("/api/jobs", data={"height_cm": "20"},
-                       content_type="multipart/form-data").status_code == 400
     assert client.post("/api/jobs", data={},
                        content_type="multipart/form-data").status_code == 400
 
 
-def test_paid_job_runs_without_height(app, client):
-    """Height is estimated from pose; no height_cm required."""
+def test_paid_job_runs_and_estimates_height(app, client):
+    """Height is estimated from MediaPipe Pose; no height_cm anywhere."""
     buy(app, client)
     response = client.post("/api/jobs", data={"photos": photo_upload()},
                            content_type="multipart/form-data")
@@ -47,20 +44,11 @@ def test_paid_job_runs_without_height(app, client):
     assert job["status"] == "completed"
     assert "height" in job["result"]["measurements"]
     assert job["result"]["measurements"]["height"]["value_cm"] > 0
+    assert job["result"]["measurements"]["height"]["method"] == "measured"
     assert app.extensions["measulor"]["entitlements"].balance(CUSTOMER) == 0
     again = client.post("/api/jobs", data={"photos": photo_upload()},
                         content_type="multipart/form-data")
     assert again.status_code == 402
-
-
-def test_paid_job_with_optional_height_locks_scale(app, client):
-    buy(app, client)
-    response = client.post("/api/jobs", data={"photos": photo_upload(), "height_cm": "172"},
-                           content_type="multipart/form-data")
-    assert response.status_code == 202
-    job = wait_for_job(client, response.get_json()["job_id"])
-    assert job["status"] == "completed"
-    assert job["result"]["measurements"]["height"]["value_cm"] == 172
 
 
 def test_failed_job_refunds_credit(make_app):
