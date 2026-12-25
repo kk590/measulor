@@ -142,7 +142,7 @@
 <main>
   <div class="brand"><span class="mark"></span> MEASULOR <a href="/pricing">Pricing</a></div>
   <h1>Measure a customer in one turn.</h1>
-  <p class="sub">Record about 10 seconds. The phone keeps the sharp frames. You get chest, waist, hip and lengths.</p>
+  <p class="sub">Record about 10 seconds. The phone keeps the sharp frames. Height is estimated from the pose automatically. You get chest, waist, hip and lengths.</p>
   <p class="scan-pill" id="scan-count" hidden><strong id="scan-num">0</strong><span id="scan-label">scans</span></p>
 
   <form id="form" class="card">
@@ -153,15 +153,9 @@
     <input name="phone" required maxlength="20" placeholder="Phone" inputmode="tel" autocomplete="tel">
     <div class="grid">
       <div>
-        <label>Height (cm)</label>
-        <input name="height_cm" type="number" min="120" max="220" step="0.5" value="175" required>
-      </div>
-      <div>
         <label>Gender</label>
         <select name="gender"><option value="male">Male</option><option value="female">Female</option></select>
       </div>
-    </div>
-    <div class="grid">
       <div>
         <label>Cloth</label>
         <select name="cloth_type">
@@ -172,6 +166,8 @@
           <option value="pant">Pant</option>
         </select>
       </div>
+    </div>
+    <div class="grid">
       <div>
         <label>Body</label>
         <select name="body_type">
@@ -186,7 +182,7 @@
     <ol class="steps">
       <li><span class="num">1</span><span><b>Open the camera</b> and put the person inside the box, head to feet.</span></li>
       <li><span class="num">2</span><span><b>Follow the words</b> on the picture. Hold the A4 sheet, then turn slowly.</span></li>
-      <li><span class="num">3</span><span><b>Get measurements.</b> The green numbers are the cutting sizes.</span></li>
+      <li><span class="num">3</span><span><b>Get measurements.</b> Height is read from the pose; the green numbers are the cutting sizes.</span></li>
     </ol>
 
     <div id="stage" class="stage" hidden>

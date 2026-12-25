@@ -1,4 +1,7 @@
-"""Depth cloud and tape-style slices. NumPy only. No Open3D, no PyTorch."""
+"""Depth cloud and tape-style slices. NumPy only. No Open3D, no PyTorch.
+
+Height is estimated from MediaPipe Pose when available (no manual height input).
+"""
 
 from __future__ import annotations
 
@@ -13,6 +16,58 @@ try:
     import ctypes
 except ImportError:  # pragma: no cover
     ctypes = None
+
+try:
+    import mediapipe as mp
+except ImportError:  # pragma: no cover
+    mp = None
+
+_pose = None
+
+
+def estimate_height_cm(frame: np.ndarray) -> Optional[float]:
+    """Head-to-feet height from MediaPipe Pose world landmarks (cm)."""
+    global _pose
+    if mp is None or frame is None or getattr(frame, "size", 0) == 0:
+        return None
+    try:
+        if _pose is None:
+            _pose = mp.solutions.pose.Pose(
+                static_image_mode=True,
+                model_complexity=1,
+                enable_segmentation=False,
+                min_detection_confidence=0.4,
+            )
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        result = _pose.process(rgb)
+        if not result or not result.pose_world_landmarks:
+            return None
+        lm = result.pose_world_landmarks.landmark
+        head_y = []
+        foot_y = []
+        for idx in (0, 7, 8):  # nose, ears
+            try:
+                p = lm[idx]
+                if getattr(p, "visibility", 1.0) >= 0.2:
+                    head_y.append(float(p.y))
+            except Exception:
+                pass
+        for idx in (27, 28, 29, 30, 31, 32):  # ankles, heels, feet
+            try:
+                p = lm[idx]
+                if getattr(p, "visibility", 1.0) >= 0.2:
+                    foot_y.append(float(p.y))
+            except Exception:
+                pass
+        if not head_y or not foot_y:
+            return None
+        # World Y: more negative is often higher; take absolute span + head offset
+        cm = abs(max(head_y) - min(foot_y)) * 100.0 + 8.0
+        if 120.0 <= cm <= 220.0:
+            return round(cm, 1)
+        return None
+    except Exception:
+        return None
 
 
 def pixels_per_cm(frame: np.ndarray, height_cm: float) -> tuple[float, str]:
@@ -165,25 +220,11 @@ class DepthEngine:
         pred = np.squeeze(out).astype(np.float32)
         pred = pred - float(np.min(pred))
         pred = pred / (float(np.max(pred)) + 1e-6)
-        # Higher network score is closer. Camera Z grows away from the lens.
         z = 1.0 / (pred + 0.2)
         h, w = shape
         z = cv2.resize(z, (w, h))
         intr = np.array([[0.9 * w, 0, w / 2], [0, 0.9 * w, h / 2], [0, 0, 1]], dtype=np.float32)
         return z.astype(np.float32), intr
-
-    def _relative_depth(self, image_path: str, shape: tuple[int, int]) -> np.ndarray:
-        """Cheap stand-in when the 99 MB model is not on disk. Not metric."""
-        image = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
-        if image is None:
-            h, w = shape
-            return np.ones((h, w), dtype=np.float32)
-        small = cv2.resize(image, (160, 160))
-        blur = cv2.GaussianBlur(small, (0, 0), 8)
-        # Darker, sharper foreground reads as nearer. Relative units only.
-        near = cv2.resize(blur.astype(np.float32), (shape[1], shape[0]))
-        near = (near.max() - near) + 1.0
-        return near
 
 
 def body_mesh(depth: np.ndarray, intr: np.ndarray, step: int = 6) -> tuple[np.ndarray, int]:
@@ -218,22 +259,6 @@ def body_mesh(depth: np.ndarray, intr: np.ndarray, step: int = 6) -> tuple[np.nd
     if not verts:
         return np.zeros((0, 3), np.float32), 0
     return np.asarray(verts, dtype=np.float32), faces
-
-
-def keep_person(pts: np.ndarray) -> np.ndarray:
-    if len(pts) < 30:
-        return pts
-    z = pts[:, 2]
-    # The body is the nearer mass. An absolute +0.5 m cut breaks inverse-depth units.
-    pts = pts[z <= np.percentile(z, 55)]
-    if len(pts) < 30:
-        return pts
-    center = np.median(pts, axis=0)
-    dist = np.linalg.norm(pts - center, axis=1)
-    mad = np.median(np.abs(dist - np.median(dist))) + 1e-6
-    pts = pts[dist < np.percentile(dist, 95)]
-    pts = pts[dist < (np.median(dist) + 4 * mad)]
-    return pts
 
 
 def spin_cloud(pts: np.ndarray, index: int, count: int) -> np.ndarray:
@@ -329,7 +354,6 @@ def measure_cloud(cloud: np.ndarray, gender: str, cloth: str, body: str) -> dict
         "sleeve": None,
         "pant_length": round(lv["hip"] - lv["ankle"], 1),
     }
-    # Shoulder width is the X span of the shoulder slice, not a girth.
     band = cloud[np.abs(cloud[:, 1] - lv["shoulder"]) <= 3]
     if len(band) >= 10:
         raw["shoulder"] = round(float(np.percentile(band[:, 0], 95) - np.percentile(band[:, 0], 5)), 1)

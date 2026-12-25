@@ -7,3 +7,4 @@ opencv-python-headless
 onnxruntime
 Pillow
 requests
+mediapipe
