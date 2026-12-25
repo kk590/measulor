@@ -3,16 +3,21 @@
 Measulor turns full-body photos into body measurements (cm), with optional Paddle billing.
 
 ```
-photos ──► pose landmarks ──► measurements          payments (Paddle) gates every scan
+photos ──► MediaPipe Pose (OpenCV) ──► measurements          payments (Paddle) gates every scan
+              └─ height estimated automatically (head → feet)
 ```
 
 | Module | Code | What it does |
 | --- | --- | --- |
 | 1. Photos | `api/modules/photos.py` | Validates image uploads (JPG/PNG/WebP), resizes for speed. |
-| 2. Pose + measure | `api/modules/photo_measurements.py` | MediaPipe Pose landmarks scaled by the user's height; widths measured, circumferences estimated where needed. |
+| 2. Pose + measure | `api/modules/photo_measurements.py` | MediaPipe Pose world landmarks; **height is estimated from head-to-feet**, widths measured, circumferences via 2πr. No manual height input. |
 | 3. Payments | `api/modules/payments/` | Optional Paddle Billing subscription / scan credits. |
 
 `api/pipeline.py` runs photos → measurements; `api/jobs.py` runs each scan as a background job.
+
+## Height
+
+Height is **not** entered by the user. It is computed from MediaPipe Pose world landmarks (nose/ears to heels/ankles/feet), with a small head offset. Other measurements are derived from the same skeleton in centimetres.
 
 ## Deploy on Vercel (demo UI)
 
