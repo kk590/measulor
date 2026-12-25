@@ -73,6 +73,7 @@ def test_routes_and_customer_form_preserve_v41_features():
     assert client.get("/health").json()["status"] == "ok"
     assert client.get("/pricing").status_code == 200
     assert client.get("/api/mock-pricing").json()["mock"] is True
+    assert client.get("/static/app.js").status_code == 200
 
     form = (V41_DIR / "static" / "index.html").read_text()
     customer_form = form.split('<form id="form"', 1)[1].split("</form>", 1)[0]

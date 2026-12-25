@@ -794,10 +794,5 @@ async def become_admin(email: str = Form(...), code: str = Form(...), customer_i
 
 
 @app.get("/{full_path:path}")
-def page_fallback(full_path: str):
-    if full_path.startswith("static/"):
-        static_dir = (APP_DIR / "static").resolve()
-        target = (APP_DIR / full_path).resolve()
-        if target.is_relative_to(static_dir) and target.is_file():
-            return FileResponse(target)
+def page_fallback():
     return _page()
