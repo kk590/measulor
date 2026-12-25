@@ -102,10 +102,7 @@ def _admin_password() -> str:
 
 
 def _password_matches(got: str, expected: str) -> bool:
-    return hmac.compare_digest(
-        hashlib.sha256(got.encode()).digest(),
-        hashlib.sha256(expected.encode()).digest(),
-    )
+    return hmac.compare_digest(got.encode(), expected.encode())
 
 
 def _admin_cookie_value() -> str:
@@ -288,18 +285,18 @@ async def upload(
             height_source = "default"
         try:
             result = process_frames(paths, height_cm, gender, cloth_type, body_type)
-        except Exception as exc:
+        except Exception:
             if ENGINE.mode == "none":
                 result = {
                     "mode": "fallback",
-                    "note": "Fallback Mode - Approximate. " + str(exc)[:180],
+                    "note": "Fallback Mode - Approximate. The 3D mesh could not be measured.",
                     "measurements": height_formula(height_cm, cloth_type, body_type),
                     "preview": [],
                     "engine": ENGINE.mode,
                     "mesh": {"vertices": 0, "faces": 0},
                 }
             else:
-                return {"ok": False, "message": "The 3D mesh could not be measured. " + str(exc)[:180]}
+                return {"ok": False, "message": "The 3D mesh could not be measured. Please retake the scan."}
         result["height_cm"] = height_cm
         result["height_source"] = height_source
     finally:
@@ -799,7 +796,8 @@ async def become_admin(email: str = Form(...), code: str = Form(...), customer_i
 @app.get("/{full_path:path}")
 def page_fallback(full_path: str):
     if full_path.startswith("static/"):
-        target = APP_DIR / full_path
-        if target.is_file():
+        static_dir = (APP_DIR / "static").resolve()
+        target = (APP_DIR / full_path).resolve()
+        if target.is_relative_to(static_dir) and target.is_file():
             return FileResponse(target)
     return _page()
