@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import Config
 from .db import make_engine
 from .jobs import JobService
-from .modules.auth import OtpService
+from .modules.auth import FirebaseAuthService, OtpService, firebase_enabled
 from .modules.auth import bp as auth_bp
 from .modules.payments import EntitlementStore, PaddleClient
 from .modules.payments import bp as payments_bp
@@ -21,11 +21,11 @@ from .routes import bp as main_bp
 
 CONTENT_SECURITY_POLICY = "; ".join([
     "default-src 'self'",
-    "script-src 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com https://public.profitwell.com",
+    "script-src 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com https://public.profitwell.com https://www.gstatic.com https://www.google.com https://www.gstatic.com/recaptcha/",
     "style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com",
     "img-src 'self' data: https:",
-    "connect-src 'self' https://*.paddle.com https://www2.profitwell.com",
-    "frame-src https://*.paddle.com",
+    "connect-src 'self' https://*.paddle.com https://www2.profitwell.com https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google.com",
+    "frame-src https://*.paddle.com https://www.google.com https://www.gstatic.com",
     "frame-ancestors 'none'",
 ])
 
@@ -54,12 +54,14 @@ def create_app(config: Optional[Config] = None, runner=run_pipeline) -> Flask:
     entitlements = EntitlementStore(engine, config.paddle_price_id, config.scans_per_purchase)
     paddle = PaddleClient(config.paddle_api_base, config.paddle_api_key) if config.paddle_api_key else None
     otp = OtpService(engine)
+    firebase = FirebaseAuthService(engine) if firebase_enabled() else None
     app.extensions["measulor"] = {
         "config": config,
         "engine": engine,
         "entitlements": entitlements,
         "paddle": paddle,
         "otp": otp,
+        "firebase": firebase,
         "jobs": JobService(engine, config, entitlements, runner),
     }
 
