@@ -51,7 +51,7 @@
       form.hidden = false;
       if (userEl) userEl.hidden = true;
       if (logout) logout.hidden = true;
-      if (status) status.textContent = "Use your phone number. We send a one-time code — no password.";
+      if (status) status.textContent = "OTP once. Next time the app opens directly — or unlock with PIN / fingerprint offline.";
       setOtpStep("phone");
     }
   }
@@ -168,27 +168,66 @@
     });
   }
 
+  function showLock(show) {
+    const lock = $("lock-card");
+    const auth = $("auth-card");
+    if (lock) lock.hidden = !show;
+    if (auth) auth.hidden = show;
+  }
+
+  function showPinSetup(show) {
+    const el = $("pin-setup");
+    if (el) el.hidden = !show;
+  }
+
+  function afterSignedIn(user, entitlement, fromOtp) {
+    renderAuth(user, true);
+    renderEntitlement(entitlement || {});
+    showLock(false);
+    const fb = window.MeasulorFirebaseAuth;
+    if (fromOtp && fb && !fb.lockEnabled()) showPinSetup(true);
+    else showPinSetup(false);
+  }
+
   if ($("otp-form")) {
     $("otp-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       showError("");
-      const phone = ($("otp-phone") || {}).value || "";
+      const phoneRaw = ($("otp-phone") || {}).value || "";
       const name = ($("otp-name") || {}).value || "";
       const code = ($("otp-code") || {}).value || "";
       const submit = $("otp-submit");
       if (submit) submit.disabled = true;
+      const fb = window.MeasulorFirebaseAuth;
       try {
-        if (otpStep === "code") {
+        if (fb && fb.enabled()) {
+          if (otpStep === "code") {
+            const { ok, body } = await fb.verifyCode(code, name, api);
+            if (!ok) { showError(body.message || "Could not complete sign-in"); return; }
+            afterSignedIn(body.user, body.entitlement, true);
+            showError("");
+          } else {
+            const phone = await fb.sendCode(phoneRaw);
+            setOtpStep("code");
+            const hint = $("otp-hint");
+            if (hint) {
+              hint.hidden = false;
+              hint.textContent = "SMS sent to " + phone + ". Enter the code.";
+            }
+            if ($("otp-code")) $("otp-code").focus();
+          }
+        } else if (otpStep === "code") {
+          const phone = fb ? fb.normalizePhone(phoneRaw) : phoneRaw;
           const { ok, body } = await api("/api/auth/otp/verify", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ phone, code, name }),
           });
           if (!ok) { showError(body.message || "Could not verify code"); return; }
-          renderAuth(body.user, true);
-          renderEntitlement(body.entitlement || {});
+          afterSignedIn(body.user, body.entitlement, true);
           showError("");
         } else {
+          const phone = fb ? fb.normalizePhone(phoneRaw) : phoneRaw;
           const { ok, body } = await api("/api/auth/otp/request", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -205,20 +244,102 @@
           }
           if ($("otp-code")) $("otp-code").focus();
         }
+      } catch (err) {
+        showError((err && err.message) || "Sign-in failed");
       } finally {
         if (submit) submit.disabled = false;
       }
     });
   }
+
   if ($("otp-logout")) {
     $("otp-logout").addEventListener("click", async () => {
-      await api("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const fb = window.MeasulorFirebaseAuth;
+      if (fb) await fb.signOut(api);
+      else await api("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       renderAuth(null, false);
       renderEntitlement({});
+      showPinSetup(false);
+      showLock(false);
     });
   }
 
-  // Height is estimated automatically from MediaPipe Pose — no input field.
+  if ($("setup-pin-save")) {
+    $("setup-pin-save").addEventListener("click", async () => {
+      const fb = window.MeasulorFirebaseAuth;
+      if (!fb) return;
+      const a = ($("setup-pin") || {}).value || "";
+      const b = ($("setup-pin2") || {}).value || "";
+      const note = $("setup-pin-note");
+      if (a !== b) { if (note) note.textContent = "PINs do not match"; return; }
+      try {
+        await fb.setPin(a);
+        if (note) note.textContent = "PIN saved. Next time unlock offline without SMS.";
+        showPinSetup(false);
+      } catch (err) {
+        if (note) note.textContent = (err && err.message) || "Could not save PIN";
+      }
+    });
+  }
+  if ($("setup-pin-skip")) {
+    $("setup-pin-skip").addEventListener("click", () => showPinSetup(false));
+  }
+  if ($("setup-fingerprint")) {
+    $("setup-fingerprint").addEventListener("click", async () => {
+      const fb = window.MeasulorFirebaseAuth;
+      const note = $("setup-pin-note");
+      if (!fb) return;
+      try {
+        await fb.enableFingerprint();
+        if (note) note.textContent = "Fingerprint unlock enabled on this device.";
+      } catch (err) {
+        if (note) note.textContent = (err && err.message) || "Fingerprint not available";
+      }
+    });
+  }
+
+  async function tryUnlock() {
+    const fb = window.MeasulorFirebaseAuth;
+    if (!fb) return;
+    const pin = ($("lock-pin") || {}).value || "";
+    try {
+      await fb.unlockWithPin(pin);
+      showLock(false);
+      showError("");
+      await loadMe();
+    } catch (err) {
+      showError((err && err.message) || "Wrong PIN");
+    }
+  }
+  if ($("lock-unlock")) $("lock-unlock").addEventListener("click", tryUnlock);
+  if ($("lock-pin")) {
+    $("lock-pin").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") tryUnlock();
+    });
+  }
+  if ($("lock-fingerprint")) {
+    $("lock-fingerprint").addEventListener("click", async () => {
+      const fb = window.MeasulorFirebaseAuth;
+      if (!fb) return;
+      try {
+        await fb.unlockWithFingerprint();
+        showLock(false);
+        showError("");
+        await loadMe();
+      } catch (err) {
+        showError((err && err.message) || "Fingerprint failed");
+      }
+    });
+  }
+  if ($("lock-otp-again")) {
+    $("lock-otp-again").addEventListener("click", async () => {
+      const fb = window.MeasulorFirebaseAuth;
+      if (fb) await fb.signOut(api);
+      showLock(false);
+      renderAuth(null, false);
+    });
+  }
+
   const existingHeight = $("height-cm");
   if (existingHeight) {
     const wrap = existingHeight.closest("label") || existingHeight.parentElement;
@@ -350,7 +471,6 @@
         return;
       }
       for (let i = 0; i < files.length; i++) form.append("photos", files[i]);
-      // height_cm is no longer required; backend estimates it from pose.
       $("submit-btn").disabled = true;
       $("progress").hidden = false;
       $("status").textContent = "Uploading...";
@@ -367,8 +487,33 @@
     });
   }
 
-  initPayments().catch(() => {});
-  loadMe().catch(() => {});
+  async function boot() {
+    const fb = window.MeasulorFirebaseAuth;
+    let restored = false;
+    if (fb) {
+      try {
+        const info = await fb.init(api);
+        restored = !!(info && info.restored);
+      } catch (_) {}
+    }
+    if (fb && restored && fb.lockEnabled() && !fb.isUnlocked()) {
+      showLock(true);
+      if ($("lock-fingerprint")) $("lock-fingerprint").hidden = !fb.webauthnEnabled();
+      const last = fb.lastUser();
+      if (last && $("lock-status")) {
+        $("lock-status").textContent =
+          "Welcome back" + (last.phone ? " (" + last.phone + ")" : "") + ". Unlock with PIN or fingerprint.";
+      }
+    } else {
+      showLock(false);
+    }
+    initPayments().catch(() => {});
+    if (!(fb && restored && fb.lockEnabled() && !fb.isUnlocked())) {
+      loadMe().catch(() => {});
+    }
+  }
+  boot();
+
   let activeJob = null;
   try { activeJob = localStorage.getItem(JOB_KEY); } catch (_) {}
   if (activeJob) poll(activeJob);
