@@ -6,6 +6,9 @@
   <title>Measulor - Body Measurements from Photos</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
   <script src="https://cdn.paddle.com/paddle/v2/paddle.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="{{ url_for('static', filename='firebase-auth.js') }}"></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
@@ -52,9 +55,24 @@
       </div>
     </header>
 
+    <section class="card" id="lock-card" hidden>
+      <div class="card-head"><span class="chip">00</span><h2>Unlock</h2></div>
+      <p class="muted" id="lock-status">Welcome back. Unlock with your PIN or fingerprint.</p>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <label class="field">4-digit PIN
+          <input type="password" id="lock-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="off" style="margin-top:8px;letter-spacing:.4em;font-size:1.2rem">
+        </label>
+        <div class="row" style="margin:0">
+          <button class="btn btn-glow" type="button" id="lock-unlock">Unlock</button>
+          <button class="btn btn-secondary" type="button" id="lock-fingerprint" hidden>Fingerprint</button>
+        </div>
+        <button class="btn btn-secondary" type="button" id="lock-otp-again">Sign in with OTP instead</button>
+      </div>
+    </section>
+
     <section class="card" id="auth-card">
       <div class="card-head"><span class="chip">00</span><h2>Sign in</h2></div>
-      <p class="muted" id="auth-status">Use your phone number. We send a one-time code — no password.</p>
+      <p class="muted" id="auth-status">OTP once. Next time the app opens directly — or unlock with PIN / fingerprint offline.</p>
       <form id="otp-form" style="display:flex;flex-direction:column;gap:12px">
         <label class="field">Shop name (optional)
           <input type="text" id="otp-name" placeholder="Your shop name" autocomplete="organization" style="margin-top:8px">
@@ -71,7 +89,23 @@
           <button class="btn btn-secondary" type="button" id="otp-logout" hidden>Sign out</button>
         </div>
       </form>
+      <div id="pin-setup" hidden style="margin-top:16px;display:flex;flex-direction:column;gap:10px">
+        <p class="muted">Optional: set a 4-digit PIN so you can unlock offline next time (no SMS).</p>
+        <label class="field">New PIN
+          <input type="password" id="setup-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4 digits" style="margin-top:8px">
+        </label>
+        <label class="field">Confirm PIN
+          <input type="password" id="setup-pin2" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4 digits" style="margin-top:8px">
+        </label>
+        <div class="row" style="margin:0">
+          <button class="btn btn-glow" type="button" id="setup-pin-save">Save PIN</button>
+          <button class="btn btn-secondary" type="button" id="setup-fingerprint">Add fingerprint</button>
+          <button class="btn btn-secondary" type="button" id="setup-pin-skip">Skip</button>
+        </div>
+        <p class="muted mono" id="setup-pin-note"></p>
+      </div>
       <p class="muted" id="auth-user" hidden></p>
+      <div id="recaptcha-container"></div>
     </section>
 
     <section class="card" id="billing" hidden>
