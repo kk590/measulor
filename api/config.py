@@ -37,6 +37,12 @@ class Config:
     worker_threads: int = field(default_factory=lambda: _int("WORKER_THREADS", 2))
     keep_artifacts_hours: int = field(default_factory=lambda: _int("KEEP_ARTIFACTS_HOURS", 72))
 
+    # Remote depth engine (Kaggle + Cloudflare tunnel)
+    depth_engine_url: str = field(default_factory=lambda: (os.environ.get("DEPTH_ENGINE_URL") or "").strip())
+    depth_engine_api_key: str = field(default_factory=lambda: (os.environ.get("DEPTH_ENGINE_API_KEY") or "").strip())
+    depth_engine_timeout: int = field(default_factory=lambda: _int("DEPTH_ENGINE_TIMEOUT", 90))
+    depth_engine_force_local: bool = field(default_factory=lambda: _bool("DEPTH_ENGINE_FORCE_LOCAL", False))
+
     # Never silently default the Paddle environment when a client token is present.
     paddle_environment: str = field(
         default_factory=lambda: (os.environ.get("PADDLE_ENVIRONMENT") or "").strip()
@@ -93,7 +99,6 @@ class Config:
                 raise RuntimeError("SECRET_KEY must be set in production")
             self.secret_key = secrets.token_hex(32)
 
-        # If any client-facing Paddle credential is set, environment must be explicit.
         if self.paddle_client_token or self.paddle_api_key or self.paddle_checkout_url:
             if self.paddle_environment not in ("sandbox", "production"):
                 raise RuntimeError(

@@ -1,14 +1,15 @@
 """Photos or a short video -> sharp keyframes -> measurements.
 
-Height is always estimated from MediaPipe Pose world landmarks (head to feet).
-No manual height input.
+Height is always estimated (never typed in).
+Prefer remote depth engine (Kaggle + Cloudflare tunnel) when DEPTH_ENGINE_URL
+is set; otherwise use local MediaPipe Pose world landmarks.
 """
 
 import logging
 from typing import Callable, List
 
 from .config import Config
-from .modules import keyframes, photo_measurements, photos
+from .modules import depth_engine, keyframes, photo_measurements, photos
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ class PipelineError(RuntimeError):
 
 def run(photo_paths: List[str], work_dir: str, config: Config,
         on_stage: Callable[[str], None] = lambda stage: None) -> dict:
-    del work_dir, config
+    del work_dir  # reserved for future artifact paths
     try:
         on_stage("photos")
 
@@ -43,7 +44,27 @@ def run(photo_paths: List[str], work_dir: str, config: Config,
 
         on_stage("pose")
         on_stage("measurements")
-        result = photo_measurements.compute_from_photos(images)
+
+        result = None
+        remote_err = ""
+        prefer_remote = depth_engine.configured()
+        # Config flag can force local-only for debugging
+        force_local = getattr(config, "depth_engine_force_local", False)
+
+        if prefer_remote and not force_local:
+            ok, remote, remote_err = depth_engine.measure_images(images)
+            if ok:
+                result = remote
+                logger.info("Measurements from remote depth engine")
+            else:
+                logger.warning("Remote depth engine failed (%s); falling back to local MediaPipe", remote_err)
+
+        if result is None:
+            result = photo_measurements.compute_from_photos(images)
+            result = dict(result)
+            result["engine"] = result.get("engine") or "local_mediapipe"
+            if remote_err:
+                result["remote_fallback"] = remote_err
 
         measured = (result.get("measurements") or {}).get("height")
         if not measured or not measured.get("value_cm"):
@@ -53,22 +74,24 @@ def run(photo_paths: List[str], work_dir: str, config: Config,
             )
 
         result = dict(result)
-        result["scale"] = {
-            "anchor": "pose",
-            "known_cm": None,
-            "pose_cm": round(float(measured["value_cm"]), 1),
-            "factor": 1.0,
-        }
-        result["note"] = (
-            "Height estimated from MediaPipe Pose (head to feet). "
-            "Chest, waist and hip are 2πr on the body widths from this photo. "
-            "No points are tapped."
-        )
+        if not result.get("scale"):
+            result["scale"] = {
+                "anchor": "pose",
+                "known_cm": None,
+                "pose_cm": round(float(measured["value_cm"]), 1),
+                "factor": 1.0,
+            }
+        if not result.get("note"):
+            result["note"] = (
+                "Height estimated from pose (head to feet). "
+                "Chest, waist and hip are derived from body widths. "
+                "No points are tapped."
+            )
         measurements = dict(result.get("measurements") or {})
         if "height" in measurements:
             measurements["height"] = {
                 **measurements["height"],
-                "method": "measured",
+                "method": measurements["height"].get("method") or "measured",
             }
         result["measurements"] = measurements
     except (photos.PhotoError, photo_measurements.MeasurementError) as exc:
