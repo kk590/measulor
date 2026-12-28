@@ -10,7 +10,7 @@ import numpy as np
 from flask import Blueprint, current_app, jsonify, render_template, request, session
 from werkzeug.utils import secure_filename
 
-from .modules import photos
+from .modules import depth_engine, photos
 from .modules.frame_quality import assess_bgr
 from .modules.keyframes import VIDEO_EXT
 
@@ -63,6 +63,14 @@ def health():
         logger.exception("Health check failed")
         return jsonify({"status": "error"}), 503
     return jsonify({"status": "ok"})
+
+
+@bp.get("/api/depth-engine/health")
+def depth_engine_health():
+    """Check Cloudflare tunnel / Kaggle depth engine reachability from Render."""
+    report = depth_engine.health()
+    status = 200 if report.get("ok") or not report.get("configured") else 503
+    return jsonify({"success": True, **report}), status
 
 
 def _decode_data_url(payload: str):
