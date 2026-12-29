@@ -1,108 +1,59 @@
-# Remote depth engine (Kaggle + Cloudflare tunnel → Render)
+# Remote depth engine
 
-Measulor on Render stays light. Heavy pose/depth runs on **Kaggle (GPU)**.  
-A **Cloudflare quick tunnel** exposes the Kaggle process with a public HTTPS URL.  
-You paste that URL into Render as `DEPTH_ENGINE_URL`.
+## Why Kaggle + quick tunnel lags / fails
 
-```
-[Browser] → [Render / Measulor API]
-                 │
-                 │  POST /v1/measure  (photos as base64 JSON)
-                 ▼
-         [Cloudflare tunnel https://….trycloudflare.com]
-                 │
-                 ▼
-         [Kaggle notebook: depth_engine/server.py]
-```
+| Problem | Effect |
+|---------|--------|
+| Quick tunnel URL changes every restart | Render still has old URL → fetch fails |
+| Kaggle idle / 12h limit | Tunnel dies |
+| Large full-res video through tunnel | Slow / dropped POST |
+| Waiting in one HTTP call for 90s | Proxy timeout (Render ~30–60s) |
 
-If the tunnel is down, Render **falls back** to local MediaPipe automatically.
+## What Measulor does now
 
-## 1. Firebase (already on main)
+**Fix 1 — async jobs (already the design)**  
+Mobile → `POST /api/jobs` → `job_id` in ~0.5s  
+Worker talks to depth engine in the background  
+Mobile → `GET /api/jobs/{id}` every ~1.5s until done  
+The browser **never** waits on Kaggle.
 
-On Render set:
+**Fix 2 — health + heartbeat**  
+- Kaggle bootstrap prints alive every 60s  
+- `GET /api/depth-engine/health` on Render  
+- Clear “GPU offline” message instead of blank Failed to fetch
 
-```
-FIREBASE_PROJECT_ID=...
-FIREBASE_API_KEY=...
-FIREBASE_AUTH_DOMAIN=....firebaseapp.com
-FIREBASE_APP_ID=...
-FIREBASE_MESSAGING_SENDER_ID=...
-```
+**Fix 3 — small payload**  
+Max **12 frames**, longest side **480px**, JPEG q85 (~2–3 MB total, not 20–40 MB video)
 
-Firebase console → Phone auth enabled → Authorized domains include your Render host.
+**Fix 4 — frontend**  
+Fetch timeout + 3 retries; status text while polling
 
-## 2. Start the depth engine on Kaggle
+**Fix 5 — faster engine**  
+Pose preloaded at startup, `model_complexity=1`, server-side resize
 
-1. Clone this repo into the notebook (or upload `depth_engine/`):
-   ```python
-   !git clone https://github.com/kk590/measulor.git /kaggle/working/measulor
-   ```
-2. Run the bootstrap (starts Flask + cloudflared, prints the URL):
-   ```python
-   %run /kaggle/working/measulor/depth_engine/kaggle_bootstrap.py
-   ```
-3. Copy the printed values:
-   ```
-   TUNNEL_URL= https://xxxx.trycloudflare.com
-   DEPTH_ENGINE_API_KEY= measulor-kaggle-key
-   ```
-
-Keep the notebook **running**. When the Kaggle session ends, the tunnel dies — re-run and update Render.
-
-### Manual alternative
-
-```bash
-# terminal 1
-cd depth_engine && DEPTH_ENGINE_API_KEY=secret PORT=8000 python server.py
-
-# terminal 2
-bash start_tunnel.sh   # prints trycloudflare.com URL
-```
-
-## 3. Point Render at the tunnel
-
-Render → your web service → **Environment**:
-
-| Key | Value |
-|-----|--------|
-| `DEPTH_ENGINE_URL` | `https://xxxx.trycloudflare.com` (no trailing slash) |
-| `DEPTH_ENGINE_API_KEY` | same key as Kaggle |
-| `DEPTH_ENGINE_TIMEOUT` | `90` (optional) |
-| `DEPTH_ENGINE_FORCE_LOCAL` | `true` to ignore remote (debug) |
-
-Save → redeploy (or restart).
-
-Check:
+## Render env
 
 ```
-GET https://YOUR-RENDER-HOST/api/depth-engine/health
+DEPTH_ENGINE_URL=https://xxxx.trycloudflare.com
+DEPTH_ENGINE_API_KEY=measulor-kaggle-key
+DEPTH_ENGINE_TIMEOUT=45
 ```
 
-## 4. Contract (`POST /v1/measure`)
+## Kaggle (demo only)
 
-Request:
-```json
-{ "images": ["<base64 jpeg>", "..."], "unit": "cm" }
+```python
+!git clone https://github.com/kk590/measulor.git /kaggle/working/measulor
+%run /kaggle/working/measulor/depth_engine/kaggle_bootstrap.py
 ```
 
-Response:
-```json
-{
-  "success": true,
-  "unit": "cm",
-  "confidence": "high",
-  "measurements": {
-    "height": { "value_cm": 175.2, "method": "depth_engine" },
-    "chest_circumference": { "value_cm": 98.0, "method": "depth_engine" }
-  },
-  "scale": { "anchor": "pose", "pose_cm": 175.2 }
-}
-```
+Copy the printed URL into Render. **Re-copy after every notebook restart.**
 
-Replace `measure_bgr_list` in `depth_engine/server.py` with your real depth model; keep this JSON shape.
+## Production (recommended)
 
-## Notes
+Same `depth_engine/server.py` API, permanent host, no tunnel:
 
-- Quick tunnels are **ephemeral** — URL changes every restart.
-- For a stable hostname later, use a named Cloudflare tunnel + your domain.
-- Kaggle idle timeout will stop the engine; Render will fall back to local MediaPipe until you refresh the URL.
+- **Modal** (T4, stable URL + API key)
+- **Lightning AI Studio**
+- **Hugging Face Space** (GPU)
+
+Point `DEPTH_ENGINE_URL` at that permanent URL. No Cloudflare needed.
