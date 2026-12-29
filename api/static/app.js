@@ -2,10 +2,10 @@
   const $ = (id) => document.getElementById(id);
   const STAGES = ["photos", "pose", "measurements"];
   const STAGE_TEXT = {
-    queued: "Waiting for a free worker...",
-    photos: "Dropping blurry frames...",
-    pose: "Finding the body...",
-    measurements: "Measuring from pose (height estimated automatically)...",
+    queued: "Queued — worker starting...",
+    photos: "Selecting sharp frames (max 12 @ 480px for GPU)...",
+    pose: "Pose / depth on GPU (or local fallback)...",
+    measurements: "Computing measurements...",
   };
   let payment = { required: false };
   let pollTimer = null;
@@ -18,11 +18,49 @@
     el.hidden = !message;
   }
 
-  async function api(path, options = {}) {
-    const response = await fetch(path, { credentials: "same-origin", ...options });
-    let body = {};
-    try { body = await response.json(); } catch (_) {}
-    return { ok: response.ok, status: response.status, body };
+  async function api(path, options = {}, retries = 2) {
+    const timeoutMs = options.timeoutMs != null ? options.timeoutMs : 20000;
+    const { timeoutMs: _drop, ...fetchOpts } = options;
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const response = await fetch(path, {
+          credentials: "same-origin",
+          ...fetchOpts,
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (timer) clearTimeout(timer);
+        let body = {};
+        try { body = await response.json(); } catch (_) {}
+        if ((response.status === 502 || response.status === 503) && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+        return { ok: response.ok, status: response.status, body };
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        lastErr = err;
+        const name = (err && err.name) || "";
+        const msg = (err && err.message) || String(err);
+        if (attempt < retries && (name === "AbortError" || /fetch|network|Failed/i.test(msg))) {
+          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+          continue;
+        }
+        if (name === "AbortError") {
+          return { ok: false, status: 0, body: { message: "Request timed out. Server may be busy — try again." } };
+        }
+        return {
+          ok: false,
+          status: 0,
+          body: {
+            message: "Network error (tunnel/server unreachable). Check GPU health or try again. " + msg,
+          },
+        };
+      }
+    }
+    return { ok: false, status: 0, body: { message: (lastErr && lastErr.message) || "Request failed" } };
   }
 
   function formatUntil(iso) {
@@ -432,17 +470,45 @@
     } catch (_) {}
   }
 
+  let pollStartedAt = 0;
   async function poll(jobId) {
     remember(jobId);
+    if (!pollStartedAt) pollStartedAt = Date.now();
     if ($("submit-btn")) $("submit-btn").disabled = true;
     if ($("progress")) $("progress").hidden = false;
-    const { ok, body } = await api(`/api/jobs/${jobId}`);
-    if (!ok) { finish(); showError(body.message || "Lost track of the job"); return; }
+    const { ok, body } = await api(`/api/jobs/${jobId}`, {}, 1);
+    if (!ok) {
+      finish();
+      showError(body.message || "Lost track of the job (network). Retry upload.");
+      return;
+    }
     const job = body.job;
     setStage(job.stage);
-    if ($("status")) $("status").textContent = STAGE_TEXT[job.stage] || "";
-    if (job.status === "completed") { finish(); renderResults(job); return; }
-    if (job.status === "failed") { finish(); showError(job.error); refreshEntitlement(); return; }
+    const elapsed = Math.round((Date.now() - pollStartedAt) / 1000);
+    let statusText = STAGE_TEXT[job.stage] || job.stage || "Working...";
+    if (elapsed > 25 && (job.stage === "pose" || job.stage === "measurements")) {
+      statusText += " — GPU may be cold-starting (" + elapsed + "s)";
+    } else if (elapsed > 5) {
+      statusText += " (" + elapsed + "s)";
+    }
+    if ($("status")) $("status").textContent = statusText;
+    if (job.status === "completed") { finish(); pollStartedAt = 0; renderResults(job); return; }
+    if (job.status === "failed") {
+      finish();
+      pollStartedAt = 0;
+      const err = job.error || "Processing failed";
+      showError(/tunnel|GPU|offline|unreachable/i.test(err)
+        ? err + " — local MediaPipe may still work if remote is optional."
+        : err);
+      refreshEntitlement();
+      return;
+    }
+    if (elapsed > 180) {
+      finish();
+      pollStartedAt = 0;
+      showError("Still processing after 3 minutes. Check /api/depth-engine/health — GPU tunnel may be down.");
+      return;
+    }
     pollTimer = setTimeout(() => poll(jobId), 1500);
   }
 
@@ -474,10 +540,11 @@
       $("submit-btn").disabled = true;
       $("progress").hidden = false;
       $("status").textContent = "Uploading...";
-      const { ok, body } = await api("/api/jobs", { method: "POST", body: form });
+      pollStartedAt = 0;
+      const { ok, body } = await api("/api/jobs", { method: "POST", body: form }, 1);
       if (!ok) {
         finish();
-        showError(body.message || "Upload failed");
+        showError(body.message || "Upload failed (network or auth).");
         if (body.auth_required && $("auth-card")) $("auth-card").scrollIntoView({ behavior: "smooth" });
         else if (body.payment_required && $("billing")) $("billing").scrollIntoView({ behavior: "smooth" });
         return;
@@ -511,6 +578,11 @@
     if (!(fb && restored && fb.lockEnabled() && !fb.isUnlocked())) {
       loadMe().catch(() => {});
     }
+    api("/api/depth-engine/health", { timeoutMs: 8000 }, 0).then(({ body }) => {
+      if (body && body.configured && body.ok === false) {
+        console.warn("Depth engine offline:", body.message || body);
+      }
+    }).catch(() => {});
   }
   boot();
 
